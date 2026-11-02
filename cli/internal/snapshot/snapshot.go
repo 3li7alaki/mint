@@ -18,12 +18,12 @@ import (
 	"strings"
 )
 
-const Version = 1
+const Version = 2
 
 type Source struct {
 	Version      int    `json:"version"`
 	Digest       string `json:"digest"`
-	RepositoryID string `json:"repositoryId"`
+	RepositoryID string `json:"repositoryId"` // Local state key, not part of the source digest.
 	WorktreeRoot string `json:"worktreeRoot"`
 	CommonGitDir string `json:"commonGitDir"`
 	Head         string `json:"head,omitempty"`
@@ -59,8 +59,7 @@ func Capture(root, base string) (Source, error) {
 		return Source{}, err
 	}
 	h := sha256.New()
-	writeField(h, "mint-source-snapshot-v1")
-	writeField(h, repositoryID)
+	writeField(h, "mint-source-snapshot-v2")
 	for _, path := range paths {
 		if err := hashPath(h, worktreeRoot, path); err != nil {
 			return Source{}, err

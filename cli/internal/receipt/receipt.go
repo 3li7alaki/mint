@@ -260,6 +260,10 @@ func OrphanClaims(root string) []string {
 
 func Validate(root string, record Record) Validation {
 	result := Validation{SchemaVersion: 1, Valid: true, ReceiptDigest: record.Snapshot.Digest}
+	if record.Snapshot.Version < 2 {
+		result.Reason = "receipt uses source snapshot v1, which is tied to one checkout path; it is history only, issue a new receipt"
+		return result
+	}
 	current, err := snapshot.Capture(root, record.Snapshot.Base)
 	if err != nil {
 		result.Valid = false

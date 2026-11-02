@@ -22,6 +22,7 @@ freshness.
 2. A unit is one atomic claim, not a ticket or project.
 3. Evidence precedes status; `done` derives a result rather than setting a task label.
 4. A receipt certifies one exact source digest and becomes stale when relevant source changes.
+   The source digest covers file paths relative to the worktree root and file contents, and does not depend on where the checkout lives. Two checkouts give the same digest when their working files are byte-identical: the same untracked files, and the same line-ending, symlink and file-mode handling.
 5. mint never owns an implementation/retry loop or executor lifecycle.
 6. Provenance is generic and attributable. Typed claims are explicit but unauthenticated;
    external observations carry only the trust of their attester.

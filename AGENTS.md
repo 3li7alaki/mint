@@ -115,6 +115,7 @@ mint done harden-token 001 --attempt maker-1 --verdict /tmp/verdict.json --json
 `done` runs the declared gates, evaluates all seven clauses, captures the source before and
 after evaluation, rejects a race, terminates the attempt, and writes an immutable receipt for
 that exact source digest. `mint receipt verify <path>` reports whether it is still current.
+The source digest covers file paths relative to the worktree root and file contents, and does not depend on where the checkout lives. Two checkouts give the same digest when their working files are byte-identical: the same untracked files, and the same line-ending, symlink and file-mode handling.
 
 The seven clauses remain fixed: verifiable completion; maker/checker independence; safety
 carve-out; anti-gaming; scope; bounded terminal state; and floor-gated consequential action.

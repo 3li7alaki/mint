@@ -46,6 +46,9 @@ func TestStoreIsImmutableAndValidationDetectsStaleness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if loaded.Snapshot.Version != 2 {
+		t.Fatalf("snapshot version = %d, want 2", loaded.Snapshot.Version)
+	}
 	if loaded.Evidence.GateMode != "replay" || len(loaded.Evidence.Reverted) != 1 || loaded.Evidence.Reverted[0] != "scripts/gate.txt" {
 		t.Fatalf("gate evidence=%#v", loaded.Evidence)
 	}
@@ -55,6 +58,47 @@ func TestStoreIsImmutableAndValidationDetectsStaleness(t *testing.T) {
 	write(t, filepath.Join(root, "app.txt"), "two\n")
 	if got := Validate(root, loaded); !got.Valid || got.Current || got.Reason == "" {
 		t.Fatalf("stale validation = %#v", got)
+	}
+}
+
+func TestValidateLegacySnapshotsAreHistoryOnly(t *testing.T) {
+	root := repo(t)
+	t.Setenv("MINT_STATE_HOME", t.TempDir())
+	source, err := snapshot.Capture(root, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		version int
+	}{{"missing-version", 0}, {"v1", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := Record{
+				SchemaVersion: SchemaVersion, ID: tc.name, AttemptID: tc.name,
+				Unit:     UnitRef{Slug: "unit", SpecID: "001"},
+				Accepted: true, Terminal: "done-verified", Snapshot: source,
+			}
+			// Even a digest matching v2 must remain historical under a legacy version.
+			record.Snapshot.Version = tc.version
+			path, err := Store(root, record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := Read(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := Validation{
+				SchemaVersion: 1, Valid: true, ReceiptDigest: source.Digest,
+				Reason: "receipt uses source snapshot v1, which is tied to one checkout path; it is history only, issue a new receipt",
+			}
+			// A non-repository root proves legacy validation never captures source.
+			for _, path := range []string{root, t.TempDir()} {
+				if got := Validate(path, loaded); got != want {
+					t.Fatalf("legacy validation = %#v, want %#v", got, want)
+				}
+			}
+		})
 	}
 }
 
@@ -81,6 +125,8 @@ func stateDir(root string) string {
 
 func repo(t *testing.T) string {
 	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
 	runGit(t, root, "config", "user.email", "test@example.com")

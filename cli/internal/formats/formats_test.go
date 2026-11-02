@@ -14,6 +14,7 @@ const fixtureRoot = "../../../formats/fixtures"
 var validators = map[string]func([]byte) []Problem{
 	"unit-manifest-v1": ValidateManifest,
 	"claim-v1":         ValidateClaim,
+	"dsse-envelope-v1": ValidateEnvelope,
 }
 
 func TestFixtures(t *testing.T) {
@@ -67,10 +68,11 @@ func TestFixtures(t *testing.T) {
 
 func fixture(t *testing.T, format string) []byte {
 	t.Helper()
-	name := "unit-manifest-v1--judged-full.json"
-	if format == "claim-v1" {
-		name = "claim-v1--qualified-subject.json"
-	}
+	name := map[string]string{
+		"unit-manifest-v1": "unit-manifest-v1--judged-full.json",
+		"claim-v1":         "claim-v1--qualified-subject.json",
+		"dsse-envelope-v1": "dsse-envelope-v1--multiple-signatures.json",
+	}[format]
 	data, err := os.ReadFile(filepath.Join(fixtureRoot, "valid", name))
 	if err != nil {
 		t.Fatal(err)
@@ -91,14 +93,18 @@ func wantProblem(t *testing.T, problems []Problem, rule, path string) {
 func TestStrictDecode(t *testing.T) {
 	for format, validate := range validators {
 		base := string(fixture(t, format))
+		field, escaped := "kind", `k\u0069nd`
+		if format == "dsse-envelope-v1" {
+			field, escaped = "payloadType", `payl\u006fadType`
+		}
 		for _, tc := range []struct{ name, data, path string }{
 			{"empty", "", ""}, {"malformed", `{"kind":`, ""},
 			{"null", "null", ""}, {"array", "[]", ""}, {"string", `"claim"`, ""},
 			{"number", "1", ""}, {"boolean", "true", ""},
 			{"trailing-object", base + " {}", ""}, {"trailing-scalar", base + " null", ""},
 			{"trailing-garbage", base + " garbage", ""},
-			{"duplicate", strings.Replace(base, `"kind":`, `"kind":"ignored","kind":`, 1), "/kind"},
-			{"escaped-duplicate", strings.Replace(base, `"kind":`, `"k\u0069nd":"ignored","kind":`, 1), "/kind"},
+			{"duplicate", strings.Replace(base, `"`+field+`":`, `"`+field+`":"ignored","`+field+`":`, 1), "/" + field},
+			{"escaped-duplicate", strings.Replace(base, `"`+field+`":`, `"`+escaped+`":"ignored","`+field+`":`, 1), "/" + field},
 		} {
 			t.Run(format+"/"+tc.name, func(t *testing.T) {
 				wantProblem(t, validate([]byte(tc.data)), "r1", tc.path)
@@ -111,11 +117,69 @@ func TestStrictDecode(t *testing.T) {
 	for _, tc := range []struct{ format, field, path string }{
 		{"unit-manifest-v1", "path", "/acceptance/0/fit/reference/path"},
 		{"claim-v1", "agent", "/holder/agent"},
+		{"dsse-envelope-v1", "sig", "/signatures/0/sig"},
 	} {
 		t.Run(tc.format+"/nested-duplicate", func(t *testing.T) {
 			data := strings.Replace(string(fixture(t, tc.format)), `"`+tc.field+`":`, `"`+tc.field+`":"ignored","`+tc.field+`":`, 1)
 			wantProblem(t, validators[tc.format]([]byte(data)), "r1", tc.path)
 		})
+	}
+}
+
+func TestInputLimits(t *testing.T) {
+	for format, validate := range validators {
+		base := string(fixture(t, format))
+		path := map[string]string{
+			"unit-manifest-v1": "/goal", "claim-v1": "/id", "dsse-envelope-v1": "/signatures/0/keyid",
+		}[format]
+		withString := string(change(t, []byte(base), path, "invalid-utf8", false))
+		for _, tc := range []struct {
+			name, data string
+			valid      bool
+		}{
+			{"invalid-utf8", strings.Replace(withString, "invalid-utf8", "\xff", 1), false},
+			{"replacement-character", strings.Replace(withString, "invalid-utf8", "\ufffd", 1), true},
+			{"at-document-limit", base + strings.Repeat(" ", MaxDocumentBytes-len(base)), true},
+			{"oversized", base + strings.Repeat(" ", MaxDocumentBytes-len(base)+1), false},
+		} {
+			t.Run(format+"/"+tc.name, func(t *testing.T) {
+				problems := validate([]byte(tc.data))
+				if tc.valid {
+					if len(problems) != 0 {
+						t.Fatalf("valid document: %+v", problems)
+					}
+				} else {
+					wantProblem(t, problems, "r1", "")
+				}
+			})
+		}
+	}
+}
+
+func TestNumberLimits(t *testing.T) {
+	for _, tc := range []struct{ format, path, rule string }{
+		{"unit-manifest-v1", "/schemaVersion", "r6"},
+		{"unit-manifest-v1", "/contractVersion", "r7"},
+		{"claim-v1", "/schemaVersion", "r2"},
+		{"claim-v1", "/fencingToken", "r5"},
+	} {
+		for _, literal := range []string{
+			"1." + strings.Repeat("0", 30),
+			"1." + strings.Repeat("0", 31),
+			"1e" + strings.Repeat("0", 31),
+		} {
+			t.Run(tc.format+tc.path+"/"+literal, func(t *testing.T) {
+				data := change(t, fixture(t, tc.format), tc.path, json.Number(literal), false)
+				problems := validators[tc.format](data)
+				if len(literal) <= MaxNumberLen {
+					if len(problems) != 0 {
+						t.Fatalf("valid document: %+v", problems)
+					}
+				} else {
+					wantProblem(t, problems, tc.rule, tc.path)
+				}
+			})
+		}
 	}
 }
 
@@ -157,6 +221,7 @@ func TestObjectBoundaries(t *testing.T) {
 	for format, paths := range map[string][]string{
 		"unit-manifest-v1": {"", "/acceptance/0", "/acceptance/0/fit", "/acceptance/0/fit/reference", "/requirements/0", "/gates/0"},
 		"claim-v1":         {"", "/holder"},
+		"dsse-envelope-v1": {"", "/signatures/0"},
 	} {
 		base := fixture(t, format)
 		for _, path := range paths {
@@ -169,6 +234,7 @@ func TestObjectBoundaries(t *testing.T) {
 	for _, tc := range []struct{ format, path string }{
 		{"unit-manifest-v1", "/goal"}, {"unit-manifest-v1", "/gates"},
 		{"unit-manifest-v1", "/acceptance/0/fit/reference/path"}, {"claim-v1", "/holder/host"},
+		{"dsse-envelope-v1", "/payload"},
 	} {
 		t.Run(tc.format+tc.path+"/required", func(t *testing.T) {
 			wantProblem(t, validators[tc.format](change(t, fixture(t, tc.format), tc.path, nil, true)), "r1", tc.path)
@@ -212,10 +278,14 @@ func TestAdditionalRules(t *testing.T) {
 		{claim, "/issuedAt", "r4", "2026-11-02T12:00:00+00:60"},
 		{claim, "/expiresAt", "", "2020-01-01T00:00:00Z"},
 		{claim, "/schemaVersion", "", json.Number("1e0")},
-		{claim, "/fencingToken", "", json.Number("9007199254740993")},
+		{claim, "/fencingToken", "", json.Number("9007199254740991")},
+		{claim, "/fencingToken", "r5", json.Number("9007199254740992")},
+		{claim, "/fencingToken", "r5", json.Number("9007199254740993")},
+		{claim, "/fencingToken", "", json.Number("90071992547409910e-1")},
+		{claim, "/fencingToken", "r5", json.Number("9007199254740992.0")},
 		{claim, "/fencingToken", "", json.Number("1.5e1")},
-		{claim, "/fencingToken", "", json.Number("1e1000")},
-		{claim, "/fencingToken", "", json.Number("1e2147483648")},
+		{claim, "/fencingToken", "r5", json.Number("1e1000")},
+		{claim, "/fencingToken", "r5", json.Number("1e2147483648")},
 		{claim, "/fencingToken", "r5", json.Number("9007199254740993.1")},
 		{claim, "/fencingToken", "r5", json.Number("0.99999999999999999")},
 		{claim, "/fencingToken", "r5", json.Number("15e-1")},

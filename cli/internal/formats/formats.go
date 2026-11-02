@@ -10,7 +10,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
+
+// MaxDocumentBytes bounds parse cost: receipts carry digests and short strings;
+// a large receipt is under 64 KiB, so 1 MiB is generous.
+const MaxDocumentBytes = 1 << 20
+
+// MaxNumberLen bounds numeric conversion, including untrusted exponents.
+const MaxNumberLen = 32
 
 // Problem names a numbered validation rule and the offending JSON pointer.
 type Problem struct {
@@ -123,6 +131,10 @@ func number(rule string, one bool) check {
 			problem(out, "r1", path, "must be a number")
 			return
 		}
+		if len(n) > MaxNumberLen {
+			problem(out, rule, path, "number literal is too long")
+			return
+		}
 		// Compare decimal scales without float rounding or expanding untrusted exponents.
 		mantissa, exponent, _ := strings.Cut(strings.ToLower(string(n)), "e")
 		if exponent == "" {
@@ -139,6 +151,16 @@ func number(rule string, one bool) check {
 				msg = "must equal 1"
 			}
 			problem(out, rule, path, msg)
+			return
+		}
+		if !one {
+			// Fencing tokens must be exactly representable by every JSON consumer.
+			const max = "9007199254740991" // 1<<53 - 1
+			padding := len(max) - len(significand)
+			cmp := scale.Cmp(big.NewInt(int64(padding)))
+			if cmp > 0 || (cmp == 0 && significand+strings.Repeat("0", padding) > max) {
+				problem(out, rule, path, "must not exceed "+max)
+			}
 		}
 	}
 }
@@ -192,6 +214,12 @@ func pointer(path, name string) string {
 }
 
 func validate(data []byte, root check) []Problem {
+	if len(data) > MaxDocumentBytes {
+		return []Problem{{Rule: "r1", Msg: "document exceeds MaxDocumentBytes"}}
+	}
+	if !utf8.Valid(data) {
+		return []Problem{{Rule: "r1", Msg: "document must be valid UTF-8"}}
+	}
 	// Valid rejects trailing values and bounds nesting before recursive token decoding.
 	if !json.Valid(data) {
 		return []Problem{{Rule: "r1", Msg: "invalid JSON document"}}

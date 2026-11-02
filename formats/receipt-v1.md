@@ -23,6 +23,7 @@ All fields are required except `keyid`. Every object rejects unknown fields.
 | `signatures[].sig` | Non-empty standard base64 encoding of the armored SSH signature. |
 
 Base64 strings use the standard alphabet with padding when needed, without whitespace or line breaks.
+Encoders must produce canonical base64 (unused padding bits zero); the reference implementation rejects non-canonical input, so `Zh==` is invalid even though the schema pattern admits it.
 The schemas check base64 syntax. Consumers must decode the bytes and apply the protocol checks below.
 
 ### DSSE pre-authentication encoding
@@ -203,6 +204,7 @@ The displayed line breaks only separate the six components for reading.
 The closure component is `subject[0].digest.sha256`, without a prefix.
 The contract and policy components retain their `sha256:` prefixes.
 There is no trailing newline after `policy`.
+Inputs never contain a line feed because they are ids and digests.
 
 `receiptId` is `sha256:` followed by the lowercase hexadecimal hash.
 It is deliberately not a hash of the payload.

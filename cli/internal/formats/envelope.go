@@ -42,9 +42,16 @@ func ValidateEnvelope(data []byte) []Problem {
 
 // ReceiptID hashes the documented UTF-8 components without a trailing newline.
 // closureSHA256Hex is bare hex; contract and policy retain their sha256: prefixes.
-func ReceiptID(repo, attemptID, closureSHA256Hex, contract, policy string) string {
-	data := strings.Join([]string{"mint-receipt-id-v1", repo, attemptID, closureSHA256Hex, contract, policy}, "\n")
-	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(data)))
+// Empty components and line feeds are rejected to keep the encoding unambiguous.
+func ReceiptID(repo, attemptID, closureSHA256Hex, contract, policy string) (string, error) {
+	components := []string{"mint-receipt-id-v1", repo, attemptID, closureSHA256Hex, contract, policy}
+	for i, component := range components[1:] {
+		if component == "" || strings.Contains(component, "\n") {
+			return "", fmt.Errorf("receipt id input %d must be non-empty and contain no line feed", i+1)
+		}
+	}
+	data := strings.Join(components, "\n")
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(data))), nil
 }
 
 // PAE constructs DSSE pre-authentication encoding using byte lengths and the exact payload bytes.

@@ -26,7 +26,7 @@ All fields are required. Every object rejects unknown fields.
 | `scope` | Non-empty array of non-empty globs naming the claimed modification scope. |
 | `issuedAt` | RFC 3339 issue time. |
 | `expiresAt` | RFC 3339 expiry time. |
-| `fencingToken` | Integer greater than or equal to `1`. |
+| `fencingToken` | Integer between `1` and `9007199254740991` (2^53 - 1, the largest integer every JSON consumer represents exactly). |
 
 ## Validation rules
 
@@ -34,7 +34,7 @@ All fields are required. Every object rejects unknown fields.
 2. Require `schemaVersion` to equal `1` and `kind` to equal `claim`.
 3. Enforce subject id syntax. Require non-empty `id`, holder strings, and scope globs.
 4. Require at least one scope glob. Require RFC 3339 values for both time fields.
-5. Require an integer `fencingToken` greater than or equal to `1`.
+5. Require an integer `fencingToken` between `1` and `9007199254740991` (2^53 - 1, the largest integer every JSON consumer represents exactly).
 
 ## Expiry and fencing
 
@@ -77,5 +77,7 @@ These runtime rules are not schema-checkable because they depend on time or shar
 ## Changelog
 
 ### 1.0
+
+Bound `fencingToken` at `9007199254740991` in the contract and schema, with an invalid fixture above that maximum.
 
 Initial claim contract, schema, and fixtures.

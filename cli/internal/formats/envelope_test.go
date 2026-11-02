@@ -84,13 +84,31 @@ func TestEnvelopeFields(t *testing.T) {
 }
 
 func TestReceiptID(t *testing.T) {
-	got := ReceiptID(
+	got, err := ReceiptID(
 		"123e4567-e89b-42d3-a456-426614174000", "maker-1",
 		strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64), "sha256:"+strings.Repeat("c", 64),
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	const want = "sha256:6fe8c65c8bfc88b609ccf4470c97833a3971330fbdb1a43f9c3bc2fde7d3092e"
 	if got != want {
 		t.Fatalf("ReceiptID worked example: got %q, want %q", got, want)
+	}
+}
+
+func TestReceiptIDRejectsAmbiguousInputs(t *testing.T) {
+	for i, name := range []string{"repo", "attempt", "closure", "contract", "policy"} {
+		for _, value := range []string{"", "\n", "prefix\nsuffix"} {
+			t.Run(name+"/"+value, func(t *testing.T) {
+				inputs := []string{"repo", "attempt", "closure", "contract", "policy"}
+				inputs[i] = value
+				got, err := ReceiptID(inputs[0], inputs[1], inputs[2], inputs[3], inputs[4])
+				if err == nil || got != "" {
+					t.Fatalf("ReceiptID accepted ambiguous %s: got %q, error %v", name, got, err)
+				}
+			})
+		}
 	}
 }
 

@@ -15,6 +15,7 @@ var validators = map[string]func([]byte) []Problem{
 	"unit-manifest-v1": ValidateManifest,
 	"claim-v1":         ValidateClaim,
 	"dsse-envelope-v1": ValidateEnvelope,
+	"receipt-v1":       ValidateStatement,
 }
 
 func TestFixtures(t *testing.T) {
@@ -72,6 +73,7 @@ func fixture(t *testing.T, format string) []byte {
 		"unit-manifest-v1": "unit-manifest-v1--judged-full.json",
 		"claim-v1":         "claim-v1--qualified-subject.json",
 		"dsse-envelope-v1": "dsse-envelope-v1--multiple-signatures.json",
+		"receipt-v1":       "receipt-v1--passed-full.json",
 	}[format]
 	data, err := os.ReadFile(filepath.Join(fixtureRoot, "valid", name))
 	if err != nil {
@@ -96,6 +98,8 @@ func TestStrictDecode(t *testing.T) {
 		field, escaped := "kind", `k\u0069nd`
 		if format == "dsse-envelope-v1" {
 			field, escaped = "payloadType", `payl\u006fadType`
+		} else if format == "receipt-v1" {
+			field, escaped = "_type", `_t\u0079pe`
 		}
 		for _, tc := range []struct{ name, data, path string }{
 			{"empty", "", ""}, {"malformed", `{"kind":`, ""},
@@ -118,6 +122,7 @@ func TestStrictDecode(t *testing.T) {
 		{"unit-manifest-v1", "path", "/acceptance/0/fit/reference/path"},
 		{"claim-v1", "agent", "/holder/agent"},
 		{"dsse-envelope-v1", "sig", "/signatures/0/sig"},
+		{"receipt-v1", "executor", "/predicate/reviews/0/reviewer/executor"},
 	} {
 		t.Run(tc.format+"/nested-duplicate", func(t *testing.T) {
 			data := strings.Replace(string(fixture(t, tc.format)), `"`+tc.field+`":`, `"`+tc.field+`":"ignored","`+tc.field+`":`, 1)
@@ -131,6 +136,7 @@ func TestInputLimits(t *testing.T) {
 		base := string(fixture(t, format))
 		path := map[string]string{
 			"unit-manifest-v1": "/goal", "claim-v1": "/id", "dsse-envelope-v1": "/signatures/0/keyid",
+			"receipt-v1": "/predicate/maker/executor",
 		}[format]
 		withString := string(change(t, []byte(base), path, "invalid-utf8", false))
 		for _, tc := range []struct {
@@ -162,6 +168,11 @@ func TestNumberLimits(t *testing.T) {
 		{"unit-manifest-v1", "/contractVersion", "r7"},
 		{"claim-v1", "/schemaVersion", "r2"},
 		{"claim-v1", "/fencingToken", "r5"},
+		{"receipt-v1", "/predicate/gates/0/durationMs", "r3"},
+		{"receipt-v1", "/predicate/signals/humanMinutes", "r3"},
+		{"receipt-v1", "/predicate/signals/gateBounces", "r3"},
+		{"receipt-v1", "/predicate/signals/gateCacheHits", "r3"},
+		{"receipt-v1", "/predicate/signals/interpreterDisagreements", "r3"},
 	} {
 		for _, literal := range []string{
 			"1." + strings.Repeat("0", 30),
@@ -204,11 +215,18 @@ func change(t *testing.T, data []byte, path string, value any, remove bool) []by
 		}
 	}
 	key := strings.ReplaceAll(strings.ReplaceAll(parts[len(parts)-1], "~1", "/"), "~0", "~")
-	m := parent.(map[string]any)
-	if remove {
-		delete(m, key)
+	if a, ok := parent.([]any); ok {
+		if key != "0" || remove {
+			t.Fatalf("unsupported test array change %q", path)
+		}
+		a[0] = value
 	} else {
-		m[key] = value
+		m := parent.(map[string]any)
+		if remove {
+			delete(m, key)
+		} else {
+			m[key] = value
+		}
 	}
 	result, err := json.Marshal(doc)
 	if err != nil {
@@ -222,6 +240,10 @@ func TestObjectBoundaries(t *testing.T) {
 		"unit-manifest-v1": {"", "/acceptance/0", "/acceptance/0/fit", "/acceptance/0/fit/reference", "/requirements/0", "/gates/0"},
 		"claim-v1":         {"", "/holder"},
 		"dsse-envelope-v1": {"", "/signatures/0"},
+		"receipt-v1": {"", "/subject/0", "/subject/0/digest", "/predicate", "/predicate/unit",
+			"/predicate/attempt", "/predicate/prepare", "/predicate/requirements/0", "/predicate/gates/0",
+			"/predicate/reviews/0", "/predicate/reviews/0/reviewer", "/predicate/maker", "/predicate/checker",
+			"/predicate/floor", "/predicate/signals"},
 	} {
 		base := fixture(t, format)
 		for _, path := range paths {
@@ -235,6 +257,8 @@ func TestObjectBoundaries(t *testing.T) {
 		{"unit-manifest-v1", "/goal"}, {"unit-manifest-v1", "/gates"},
 		{"unit-manifest-v1", "/acceptance/0/fit/reference/path"}, {"claim-v1", "/holder/host"},
 		{"dsse-envelope-v1", "/payload"},
+		{"receipt-v1", "/predicate"}, {"receipt-v1", "/subject/0/digest/sha256"},
+		{"receipt-v1", "/predicate/signals/humanMinutes"}, {"receipt-v1", "/predicate/maker/executionRef"},
 	} {
 		t.Run(tc.format+tc.path+"/required", func(t *testing.T) {
 			wantProblem(t, validators[tc.format](change(t, fixture(t, tc.format), tc.path, nil, true)), "r1", tc.path)

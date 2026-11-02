@@ -91,17 +91,20 @@ func ValidateManifest(data []byte) []Problem {
 
 // ValidateClaim validates the wire contract without evaluating expiry or fencing state.
 func ValidateClaim(data []byte) []Problem {
-	dateTime := text("r4", "must be an RFC 3339 time", func(s string) bool {
-		_, err := time.Parse(time.RFC3339, strings.ToUpper(s))
-		return err == nil && dateTimeShape.MatchString(s)
-	})
 	return validate(data, object("schemaVersion kind id subject holder scope issuedAt expiresAt fencingToken", map[string]check{
 		"schemaVersion": number("r2", true), "kind": choice("r2", "claim"), "id": nonempty("r3"),
 		"subject": text("r3", "must be a slug or qualified id", id.MatchString),
 		"holder":  object("driver agent host", map[string]check{"driver": nonempty("r3"), "agent": nonempty("r3"), "host": nonempty("r3")}),
-		"scope":   array("r4", 1, nonempty("r3")), "issuedAt": dateTime, "expiresAt": dateTime,
+		"scope":   array("r4", 1, nonempty("r3")), "issuedAt": dateTime("r4"), "expiresAt": dateTime("r4"),
 		"fencingToken": number("r5", false),
 	}))
+}
+
+func dateTime(rule string) check {
+	return text(rule, "must be an RFC 3339 time", func(s string) bool {
+		_, err := time.Parse(time.RFC3339, strings.ToUpper(s))
+		return err == nil && dateTimeShape.MatchString(s)
+	})
 }
 
 func text(rule, msg string, valid func(string) bool) check {

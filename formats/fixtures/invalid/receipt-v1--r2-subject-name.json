@@ -1,0 +1,95 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [
+    {
+      "name": "other",
+      "digest": {
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ],
+  "predicateType": "https://github.com/3li7alaki/mint/receipt/v1",
+  "predicate": {
+    "receiptId": "sha256:6fe8c65c8bfc88b609ccf4470c97833a3971330fbdb1a43f9c3bc2fde7d3092e",
+    "repo": "123e4567-e89b-42d3-a456-426614174000",
+    "base": "1111111111111111111111111111111111111111",
+    "unit": {
+      "id": "formats/check-input",
+      "manifestDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "attempt": {
+      "id": "maker-1",
+      "baselineDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "outcome": "done-verified"
+    },
+    "candidateTree": "2222222222222222222222222222222222222222",
+    "gradedTree": "3333333333333333333333333333333333333333333333333333333333333333",
+    "prepare": {
+      "commandDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "allowedByContract": true
+    },
+    "requirements": [
+      {
+        "id": "input/reject-empty",
+        "fingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "contract": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "gates": [
+      {
+        "name": "input-tests",
+        "commandDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "toolchainDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "envDigest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "inputsDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "result": "pass",
+        "durationMs": 0
+      }
+    ],
+    "reviews": [
+      {
+        "lens": "adversarial",
+        "result": "pass",
+        "reviewer": {
+          "executor": "executor-b",
+          "vendor": "vendor-b",
+          "model": "model-b",
+          "executionRef": "review-1"
+        },
+        "closureDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "maker": {
+      "executor": "executor-a",
+      "vendor": "vendor-a",
+      "model": "model-a",
+      "locality": "remote",
+      "executionRef": "make-1"
+    },
+    "checker": {
+      "keyFingerprint": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "executor": "executor-b",
+      "vendor": "vendor-b",
+      "model": "model-b"
+    },
+    "policy": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "floor": {
+      "completion": "pass",
+      "independence": "pass",
+      "safety": "notApplicable",
+      "antiGaming": "pass",
+      "scope": "pass",
+      "termination": "pass",
+      "consequentialAction": "pass"
+    },
+    "vendorDiverse": true,
+    "verdict": "PASSED",
+    "issuedAt": "2026-11-02T12:00:00Z",
+    "signals": {
+      "humanMinutes": null,
+      "gateBounces": 0,
+      "gateCacheHits": 1,
+      "interpreterDisagreements": 0
+    }
+  }
+}

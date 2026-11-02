@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "kind": "claim",
+  "subject": "input/reject-empty",
+  "holder": {
+    "driver": "driver-a",
+    "agent": "agent-a",
+    "host": "host-a"
+  },
+  "scope": [
+    "src/input/**"
+  ],
+  "issuedAt": "2026-11-02T12:00:00Z",
+  "expiresAt": "2026-11-02T13:00:00Z",
+  "fencingToken": 1
+}

@@ -1,0 +1,14 @@
+{
+  "payloadType": "application/vnd.in-toto+json",
+  "payload": "bad",
+  "signatures": [
+    {
+      "sig": "LS0tLS1CRUdJTiBTU0ggU0lHTkFUVVJFLS0tLS0KVTFOSVUwbEgKLS0tLS1FTkQgU1NIIFNJR05BVFVSRS0tLS0tCg==",
+      "keyid": "checker-key"
+    },
+    {
+      "sig": "LS0tLS1CRUdJTiBTU0ggU0lHTkFUVVJFLS0tLS0KVTFOSVUwbEgKLS0tLS1FTkQgU1NIIFNJR05BVFVSRS0tLS0tCg==",
+      "keyid": "second-key"
+    }
+  ]
+}

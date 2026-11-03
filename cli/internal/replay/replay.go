@@ -16,9 +16,11 @@ import (
 )
 
 type Worktree struct {
-	Dir      string
-	Reverted []string
-	root     string
+	Dir           string
+	Reverted      []string
+	CandidateTree string
+	GradedTree    string
+	root          string
 }
 
 func Prepare(root, baseline string, protected []string) (Worktree, error) {
@@ -71,7 +73,7 @@ func Prepare(root, baseline string, protected []string) (Worktree, error) {
 	if err != nil {
 		return Worktree{}, err
 	}
-	worktree := Worktree{Dir: dir, Reverted: reverted, root: root}
+	worktree := Worktree{Dir: dir, Reverted: reverted, CandidateTree: current, GradedTree: strings.TrimSpace(graded), root: root}
 	if _, err := git(root, "", "worktree", "add", "--lock", "--reason", fmt.Sprintf("mint pid %d", os.Getpid()), "--detach", "--no-checkout", dir, "HEAD"); err != nil {
 		return Worktree{}, errors.Join(err, os.RemoveAll(dir))
 	}

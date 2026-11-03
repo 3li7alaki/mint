@@ -98,10 +98,14 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 	verdict := ReadVerdict(opts.VerdictPath)
 
 	input := Input{
-		Spec:            string(specBytes),
-		ChangedFiles:    changed,
-		Patch:           patch,
-		Gates:           &GateResult{OK: gates.OK, GateMode: gates.Mode, Reverted: gates.Reverted, Inconclusive: inconclusive, Failed: failed},
+		Spec:         string(specBytes),
+		ChangedFiles: changed,
+		Patch:        patch,
+		Gates: &GateResult{
+			OK: gates.OK, GateMode: gates.Mode, Reverted: gates.Reverted, Inconclusive: inconclusive, Failed: failed,
+			CandidateTree: gates.CandidateTree, GradedTree: gates.GradedTree,
+			PreparedTree: gates.PreparedTree, PrepareChangedSources: gates.PrepareChangedSources,
+		},
 		Verdict:         verdict,
 		TerminalState:   opts.TerminalState,
 		RequiredReviews: resolveRequiredReviews(opts.SpecPath),

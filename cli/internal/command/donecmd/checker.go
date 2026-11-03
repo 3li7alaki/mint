@@ -37,9 +37,13 @@ func runChecker(root, command string, provenance execstate.Provenance, timeout t
 		ChangedFiles  []string `json:"changedFiles"`
 		Patch         string   `json:"patch"`
 		Gates         struct {
-			OK       bool     `json:"ok"`
-			Mode     string   `json:"mode"`
-			Reverted []string `json:"reverted"`
+			OK                    bool     `json:"ok"`
+			Mode                  string   `json:"mode"`
+			Reverted              []string `json:"reverted"`
+			CandidateTree         string   `json:"candidateTree,omitempty"`
+			GradedTree            string   `json:"gradedTree,omitempty"`
+			PreparedTree          string   `json:"preparedTree,omitempty"`
+			PrepareChangedSources bool     `json:"prepareChangedSources,omitempty"`
 		} `json:"gates"`
 	}{SchemaVersion: 1, Spec: input.Spec, ChangedFiles: input.ChangedFiles, Patch: input.Patch}
 	if payload.ChangedFiles == nil {
@@ -50,6 +54,10 @@ func runChecker(root, command string, provenance execstate.Provenance, timeout t
 		payload.Gates.OK = input.Gates.OK
 		payload.Gates.Mode = input.Gates.GateMode
 		payload.Gates.Reverted = append(payload.Gates.Reverted, input.Gates.Reverted...)
+		payload.Gates.CandidateTree = input.Gates.CandidateTree
+		payload.Gates.GradedTree = input.Gates.GradedTree
+		payload.Gates.PreparedTree = input.Gates.PreparedTree
+		payload.Gates.PrepareChangedSources = input.Gates.PrepareChangedSources
 	}
 	stdin, err := json.Marshal(payload)
 	if err != nil {

@@ -28,13 +28,17 @@ type UnitRef struct {
 }
 
 type Evidence struct {
-	Maker           *execstate.Maker            `json:"maker,omitempty"`
-	Checker         execstate.Provenance        `json:"checker"`
-	Acceptance      map[string]any              `json:"acceptance"`
-	RequiredReviews []string                    `json:"requiredReviews,omitempty"`
-	Reviews         map[string]execstate.Review `json:"reviews,omitempty"`
-	GateMode        string                      `json:"gateMode,omitempty"`
-	Reverted        []string                    `json:"reverted,omitempty"`
+	Maker                 *execstate.Maker            `json:"maker,omitempty"`
+	Checker               execstate.Provenance        `json:"checker"`
+	Acceptance            map[string]any              `json:"acceptance"`
+	RequiredReviews       []string                    `json:"requiredReviews,omitempty"`
+	Reviews               map[string]execstate.Review `json:"reviews,omitempty"`
+	GateMode              string                      `json:"gateMode,omitempty"`
+	Reverted              []string                    `json:"reverted,omitempty"`
+	CandidateTree         string                      `json:"candidateTree,omitempty"`
+	GradedTree            string                      `json:"gradedTree,omitempty"`
+	PreparedTree          string                      `json:"preparedTree,omitempty"`
+	PrepareChangedSources bool                        `json:"prepareChangedSources,omitempty"`
 }
 
 type Record struct {
@@ -102,9 +106,13 @@ func New(opts NewOptions) (Record, error) {
 	var gateMode string
 	verdictSource, _ := opts.Input.Verdict["source"].(string)
 	var reverted []string
+	var candidateTree, gradedTree, preparedTree string
+	var prepareChangedSources bool
 	if opts.Input.Gates != nil {
 		gateMode = opts.Input.Gates.GateMode
 		reverted = append([]string(nil), opts.Input.Gates.Reverted...)
+		candidateTree, gradedTree = opts.Input.Gates.CandidateTree, opts.Input.Gates.GradedTree
+		preparedTree, prepareChangedSources = opts.Input.Gates.PreparedTree, opts.Input.Gates.PrepareChangedSources
 	}
 	return Record{
 		SchemaVersion: SchemaVersion,
@@ -123,6 +131,8 @@ func New(opts NewOptions) (Record, error) {
 			Reviews:         opts.Input.Reviews,
 			GateMode:        gateMode,
 			Reverted:        reverted,
+			CandidateTree:   candidateTree, GradedTree: gradedTree,
+			PreparedTree: preparedTree, PrepareChangedSources: prepareChangedSources,
 		},
 		IssuedAt: opts.IssuedAt.UTC().Format(time.RFC3339Nano),
 	}, nil

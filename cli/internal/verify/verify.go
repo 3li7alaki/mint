@@ -28,19 +28,23 @@ type ChangedFile struct {
 }
 
 type Result struct {
-	SchemaVersion int               `json:"schemaVersion"`
-	Tier          string            `json:"tier"`
-	Results       map[string]string `json:"results"`
-	Reasons       map[string]string `json:"reasons,omitempty"`
-	OK            bool              `json:"ok"`
-	Declared      bool              `json:"declared"`
-	Error         string            `json:"error,omitempty"`
-	Mode          string            `json:"mode,omitempty"`
-	Reverted      []string          `json:"reverted,omitempty"`
-	Logs          map[string]string `json:"logs,omitempty"`
-	PrepareLog    string            `json:"prepareLog,omitempty"`
-	PrepareFailed bool              `json:"prepareFailed,omitempty"`
-	Hint          string            `json:"hint,omitempty"`
+	SchemaVersion         int               `json:"schemaVersion"`
+	Tier                  string            `json:"tier"`
+	Results               map[string]string `json:"results"`
+	Reasons               map[string]string `json:"reasons,omitempty"`
+	OK                    bool              `json:"ok"`
+	Declared              bool              `json:"declared"`
+	Error                 string            `json:"error,omitempty"`
+	Mode                  string            `json:"mode,omitempty"`
+	Reverted              []string          `json:"reverted,omitempty"`
+	CandidateTree         string            `json:"candidateTree,omitempty"`
+	GradedTree            string            `json:"gradedTree,omitempty"`
+	PreparedTree          string            `json:"preparedTree,omitempty"`
+	PrepareChangedSources bool              `json:"prepareChangedSources,omitempty"`
+	Logs                  map[string]string `json:"logs,omitempty"`
+	PrepareLog            string            `json:"prepareLog,omitempty"`
+	PrepareFailed         bool              `json:"prepareFailed,omitempty"`
+	Hint                  string            `json:"hint,omitempty"`
 }
 
 func Run(root, slug, specID, attemptID, specPath string) (result Result) {
@@ -166,6 +170,7 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 			}
 		}()
 		gateRoot, result.Reverted = worktree.Dir, worktree.Reverted
+		result.CandidateTree, result.GradedTree = worktree.CandidateTree, worktree.GradedTree
 		if prepare != "" {
 			path := filepath.Join(logDir, "prepare.log")
 			log, err := openGateLog(path)
@@ -180,6 +185,12 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 				result.Error = err.Error()
 				return result
 			}
+			result.PreparedTree, err = snapshot.CaptureTree(gateRoot)
+			if err != nil {
+				result.Error = err.Error()
+				return result
+			}
+			result.PrepareChangedSources = result.PreparedTree != result.GradedTree
 		}
 	}
 	result.OK = true

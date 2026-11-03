@@ -42,11 +42,15 @@ type Input struct {
 }
 
 type GateResult struct {
-	OK           bool
-	GateMode     string   `json:"gateMode,omitempty"`
-	Reverted     []string `json:"reverted,omitempty"`
-	Inconclusive []string `json:"inconclusive,omitempty"`
-	Failed       []string `json:"failed,omitempty"`
+	OK                    bool
+	GateMode              string   `json:"gateMode,omitempty"`
+	Reverted              []string `json:"reverted,omitempty"`
+	CandidateTree         string   `json:"candidateTree,omitempty"`
+	GradedTree            string   `json:"gradedTree,omitempty"`
+	PreparedTree          string   `json:"preparedTree,omitempty"`
+	PrepareChangedSources bool     `json:"prepareChangedSources,omitempty"`
+	Inconclusive          []string `json:"inconclusive,omitempty"`
+	Failed                []string `json:"failed,omitempty"`
 }
 
 type ClauseResult struct {

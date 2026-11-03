@@ -46,8 +46,14 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 	}
 	state, _ := execstate.Read(root, opts.Slug, opts.SpecID, opts.AttemptID)
 	var changed []string
-	var patch, current string
+	var patch, current, baselineRef string
+	if state != nil && state.BaselineRef != nil {
+		baselineRef = *state.BaselineRef
+	}
 	if opts.Base == "" && state != nil && state.BaselineTree != nil {
+		if err := snapshot.EnsureBaseline(root, *state.BaselineTree, baselineRef); err != nil {
+			return Input{}, err
+		}
 		changed, patch, current, err = snapshot.ChangedSince(root, *state.BaselineTree)
 	} else {
 		changed, err = changedFilePaths(root, base)
@@ -64,6 +70,9 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 		if siblings := siblingLanes(root, opts.Slug, opts.SpecID, state.StartedAt); len(siblings) > 0 {
 			changed, aside = SplitSiblingFiles(changed, specschema.ResolveCanModify(string(specBytes)), siblings)
 			if len(aside) > 0 {
+				if err := snapshot.EnsureBaseline(root, *state.BaselineTree, baselineRef); err != nil {
+					return Input{}, err
+				}
 				if patch, err = snapshot.PatchFor(root, *state.BaselineTree, current, changed); err != nil {
 					return Input{}, err
 				}

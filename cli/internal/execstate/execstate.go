@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -19,16 +20,18 @@ import (
 const SchemaVersion = 1
 
 type State struct {
-	SchemaVersion int               `json:"schemaVersion"`
-	AttemptID     string            `json:"attemptId"`
-	Status        string            `json:"status"`
-	StartedAt     string            `json:"startedAt"`
-	CompletedAt   *string           `json:"completedAt,omitempty"`
-	Gates         map[string]string `json:"gates"`
-	Reviews       map[string]Review `json:"reviews"`
-	Commit        *string           `json:"commit,omitempty"`
-	Maker         *Maker            `json:"maker,omitempty"`
-	BaselineTree  *string           `json:"baselineTree,omitempty"`
+	SchemaVersion  int               `json:"schemaVersion"`
+	AttemptID      string            `json:"attemptId"`
+	Status         string            `json:"status"`
+	StartedAt      string            `json:"startedAt"`
+	CompletedAt    *string           `json:"completedAt,omitempty"`
+	Gates          map[string]string `json:"gates"`
+	Reviews        map[string]Review `json:"reviews"`
+	Commit         *string           `json:"commit,omitempty"`
+	Maker          *Maker            `json:"maker,omitempty"`
+	BaselineTree   *string           `json:"baselineTree,omitempty"`
+	BaselineRef    *string           `json:"baselineRef,omitempty"`
+	BaselineCommit *string           `json:"baselineCommit,omitempty"`
 }
 
 type Provenance struct {
@@ -100,10 +103,6 @@ func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid maker provenance: %w", err)
 	}
-	baseline, err := snapshot.CaptureTree(root)
-	if err != nil {
-		return nil, fmt.Errorf("Capture baseline tree: %w", err)
-	}
 	unlock, err := lockAttempt(root, slug, specID, attemptID)
 	if err != nil {
 		return nil, err
@@ -112,17 +111,33 @@ func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 	if _, exists := Read(root, slug, specID, attemptID); exists {
 		return nil, fmt.Errorf("attempt %s for %s/%s already exists; maker provenance is immutable", attemptID, slug, specID)
 	}
+	baseline, err := snapshot.CaptureTree(root)
+	if err != nil {
+		return nil, fmt.Errorf("Capture baseline tree: %w", err)
+	}
+	worktreeID := strings.TrimPrefix(statehome.Resolve(root).WorktreeID, "sha256:")
+	baselineRef := fmt.Sprintf(snapshot.BaselineRefPrefix+"%s/%s/%s/%s", worktreeID[:16], slug, specID, attemptID)
+	baselineCommit, err := snapshot.PinBaseline(root, baselineRef, baseline)
+	if err != nil {
+		return nil, fmt.Errorf("Pin baseline tree: %w", err)
+	}
 	state := &State{
-		SchemaVersion: SchemaVersion,
-		AttemptID:     attemptID,
-		Status:        "running",
-		StartedAt:     time.Now().UTC().Format(time.RFC3339Nano),
-		Gates:         map[string]string{},
-		Reviews:       map[string]Review{},
-		Maker:         &resolved,
-		BaselineTree:  &baseline,
+		SchemaVersion:  SchemaVersion,
+		AttemptID:      attemptID,
+		Status:         "running",
+		StartedAt:      time.Now().UTC().Format(time.RFC3339Nano),
+		Gates:          map[string]string{},
+		Reviews:        map[string]Review{},
+		Maker:          &resolved,
+		BaselineTree:   &baseline,
+		BaselineRef:    &baselineRef,
+		BaselineCommit: &baselineCommit,
 	}
 	if err := writeNew(root, slug, specID, attemptID, state); err != nil {
+		// Preserve the write error and delete only the ref value this attempt created.
+		cleanup := exec.Command("git", "update-ref", "-d", baselineRef, baselineCommit)
+		cleanup.Dir = root
+		_ = cleanup.Run()
 		return nil, err
 	}
 	return state, nil

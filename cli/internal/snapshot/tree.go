@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
+// BaselineRefPrefix restricts baseline pins and fetches to mint-owned refs.
+const BaselineRefPrefix = "refs/mint/baselines/"
+
 // CaptureTree records tracked and non-ignored untracked files without changing
 // the worktree or its index.
-// ponytail: the tree is unreferenced, so gc may prune it after gc.pruneExpire
-// (2 weeks by default) and a longer attempt fails closed at done; pin it under a
-// ref if attempts ever outlive that.
 func CaptureTree(root string) (string, error) {
 	worktreeRoot, err := git(root, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -48,6 +48,57 @@ func CaptureTree(root string) (string, error) {
 		return "", fmt.Errorf("Write Git tree: %w", err)
 	}
 	return strings.TrimSpace(tree), nil
+}
+
+// PinBaseline makes a tree reachable through a deterministic commit and a new ref.
+func PinBaseline(root, ref, tree string) (string, error) {
+	if !strings.HasPrefix(ref, BaselineRefPrefix) {
+		return "", fmt.Errorf("Invalid baseline ref %q: must start with %q", ref, BaselineRefPrefix)
+	}
+	if _, err := git(root, "check-ref-format", ref); err != nil {
+		return "", fmt.Errorf("Invalid baseline ref %q: %w", ref, err)
+	}
+	cmd := exec.Command("git", "-c", "commit.gpgSign=false", "-c", "i18n.commitEncoding=UTF-8", "commit-tree", tree, "-m", "mint baseline")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=mint", "GIT_AUTHOR_EMAIL=mint@invalid",
+		"GIT_COMMITTER_NAME=mint", "GIT_COMMITTER_EMAIL=mint@invalid",
+		"GIT_AUTHOR_DATE=1970-01-01T00:00:00Z", "GIT_COMMITTER_DATE=1970-01-01T00:00:00Z")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("Create baseline commit: %w: %s", err, out)
+	}
+	commit := strings.TrimSpace(string(out))
+	// The commit's object ID supplies the hash width for SHA-1 and SHA-256 repos.
+	if _, err := git(root, "update-ref", ref, commit, strings.Repeat("0", len(commit))); err != nil {
+		return "", fmt.Errorf("Create baseline ref %q (must not already exist): %w", ref, err)
+	}
+	return commit, nil
+}
+
+// EnsureBaseline fetches a missing baseline from origin when its ref is known.
+func EnsureBaseline(root, tree, ref string) error {
+	// Empty refs support legacy attempts whose tree is already local.
+	if ref != "" && !strings.HasPrefix(ref, BaselineRefPrefix) {
+		return fmt.Errorf("Invalid baseline ref %q: must start with %q", ref, BaselineRefPrefix)
+	}
+	_, err := git(root, "cat-file", "-e", tree+"^{tree}")
+	if err == nil {
+		return nil
+	}
+	if ref != "" {
+		if _, checkErr := git(root, "check-ref-format", ref); checkErr != nil {
+			err = fmt.Errorf("Invalid baseline ref: %w", checkErr)
+		} else if _, fetchErr := git(root, "fetch", "--no-tags", "origin", "+"+ref+":"+ref); fetchErr != nil {
+			err = fmt.Errorf("Fetch baseline: %w", fetchErr)
+		} else {
+			_, err = git(root, "cat-file", "-e", tree+"^{tree}")
+			if err == nil {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("Baseline tree %s unavailable (ref %q): %w; publish it with git push origin 'refs/mint/baselines/*:refs/mint/baselines/*'", tree, ref, err)
 }
 
 // ChangedSince compares the current worktree contents with a captured baseline.

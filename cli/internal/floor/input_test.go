@@ -11,6 +11,7 @@ import (
 	"mint/internal/execstate"
 	"mint/internal/statehome"
 	"mint/internal/unitstore"
+	"mint/internal/verify"
 )
 
 func TestBuildInputBaselineAndLegacyDiffs(t *testing.T) {
@@ -24,6 +25,7 @@ func TestBuildInputBaselineAndLegacyDiffs(t *testing.T) {
 		wantScope bool
 	}{
 		{"baseline", "", false, "src/new.go", []string{"src/new.go"}, false, true},
+		{"old baseline without ref", "", false, "src/new.go", []string{"src/new.go"}, false, true},
 		{"out of scope", "", false, "outside.go", []string{"outside.go"}, false, false},
 		{"explicit HEAD", "HEAD", false, "src/new.go", []string{"tracked.go", "README.md", "src/new.go"}, true, false},
 		{"explicit ref", "HEAD~0", false, "src/new.go", []string{"tracked.go", "README.md", "src/new.go"}, true, false},
@@ -49,6 +51,13 @@ func TestBuildInputBaselineAndLegacyDiffs(t *testing.T) {
 				}
 			} else if _, err := execstate.Init(root, "unit", "001", "a1", maker); err != nil {
 				t.Fatal(err)
+			}
+			if tc.name == "old baseline without ref" {
+				state, _ := execstate.Read(root, "unit", "001", "a1")
+				state.BaselineRef, state.BaselineCommit = nil, nil
+				if err := statehome.WriteJSON(execstate.Path(root, "unit", "001", "a1"), state); err != nil {
+					t.Fatal(err)
+				}
 			}
 			inputWrite(t, filepath.Join(root, tc.worker), "package worker\n")
 			input, err := BuildInput(root, BuildOptions{SpecPath: spec, Slug: "unit", SpecID: "001", AttemptID: "a1", Base: tc.base})
@@ -112,6 +121,64 @@ alpha: nosuchbin-mint-xyz
 	c1 := clauseResult(t, Enforce(input), 1)
 	if c1.Pass || reason(c1) != "gates failed: red (exit 3). Also inconclusive, they could not run: "+strings.Join(want, "; ") {
 		t.Fatalf("clause 1=%#v", c1)
+	}
+}
+
+func TestBaselineConsumersFetchMissingTree(t *testing.T) {
+	for _, consumer := range []string{"floor", "verify"} {
+		t.Run(consumer, func(t *testing.T) {
+			t.Setenv("MINT_STATE_HOME", t.TempDir())
+			t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+			a := t.TempDir()
+			inputGit(t, a, "init", "-q")
+			inputWrite(t, filepath.Join(a, "tracked.go"), "package app\n")
+			inputGit(t, a, "add", ".")
+			inputGit(t, a, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-qm", "base")
+			remote := filepath.Join(t.TempDir(), "origin.git")
+			inputGit(t, a, "init", "--bare", "-q", remote)
+			inputGit(t, a, "remote", "add", "origin", remote)
+			inputGit(t, a, "push", "-q", "origin", "HEAD:refs/heads/main")
+			b := filepath.Join(t.TempDir(), "clone-b")
+			inputGit(t, a, "clone", "-q", "-b", "main", remote, b)
+			inputWrite(t, filepath.Join(a, "tracked.go"), "package app // BASELINE\n")
+			spec := `<task><protected>tracked.go</protected><gates>tests: grep -q BASELINE tracked.go</gates></task>`
+			inputWrite(t, unitstore.SpecPath(a, "unit", "001"), spec)
+			maker := &execstate.Maker{Executor: "codex", Vendor: "openai", Model: "gpt", Locality: "remote", ExecutionRef: "maker"}
+			state, err := execstate.Init(a, "unit", "001", "a1", maker)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inputWrite(t, unitstore.SpecPath(b, "unit", "001"), spec)
+			if err := statehome.WriteJSON(execstate.Path(b, "unit", "001", "a1"), state); err != nil {
+				t.Fatal(err)
+			}
+			run := func() string {
+				if consumer == "verify" {
+					result := verify.Run(b, "unit", "001", "a1", unitstore.SpecPath(b, "unit", "001"))
+					if result.Error == "" && (!result.OK || result.Results["tests"] != "pass") {
+						t.Fatalf("baseline replay failed: %#v", result)
+					}
+					return result.Error
+				}
+				input, err := BuildInput(b, BuildOptions{SpecPath: unitstore.SpecPath(b, "unit", "001"), Slug: "unit", SpecID: "001", AttemptID: "a1"})
+				if err != nil {
+					return err.Error()
+				}
+				if !input.Gates.OK || !reflect.DeepEqual(input.ChangedFiles, []string{"tracked.go"}) {
+					t.Fatalf("baseline input failed: %#v", input)
+				}
+				return ""
+			}
+			if message := run(); !strings.Contains(message, *state.BaselineRef) ||
+				!strings.Contains(message, "git push origin 'refs/mint/baselines/*:refs/mint/baselines/*'") {
+				t.Fatalf("missing recovery guidance: %s", message)
+			}
+			inputGit(t, a, "push", "-q", "origin", *state.BaselineRef+":"+*state.BaselineRef)
+			if message := run(); message != "" {
+				t.Fatalf("published baseline failed: %s", message)
+			}
+		})
 	}
 }
 

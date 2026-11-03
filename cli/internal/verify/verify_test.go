@@ -125,6 +125,7 @@ func TestRunReplayAndLegacy(t *testing.T) {
 		reverted []string
 	}{
 		{"protected baseline", "", `sh -c 'grep -q ORIGINAL scripts/gate.txt'`, false, true, []string{"scripts/gate.txt", "scripts/new.txt"}},
+		{"old baseline without ref", "", `sh -c 'grep -q ORIGINAL scripts/gate.txt'`, false, true, []string{"scripts/gate.txt", "scripts/new.txt"}},
 		{"new protected absent", "", `test ! -e scripts/new.txt`, false, true, []string{"scripts/gate.txt", "scripts/new.txt"}},
 		{"ignored absent", "", `test ! -e local.env`, false, true, []string{"scripts/gate.txt", "scripts/new.txt"}},
 		{"prepare copies ignored", `cp "$MINT_SOURCE_ROOT/local.env" .`, `grep -q LOCAL local.env`, false, true, []string{"scripts/gate.txt", "scripts/new.txt"}},
@@ -156,6 +157,9 @@ second: printf ran > "$MINT_GATE_MARKER"
 			}
 			if tc.legacy {
 				state.BaselineTree = nil
+			}
+			if tc.legacy || tc.name == "old baseline without ref" {
+				state.BaselineRef, state.BaselineCommit = nil, nil
 				if err := statehome.WriteJSON(execstate.Path(root, "unit", "001", "a1"), state); err != nil {
 					t.Fatal(err)
 				}

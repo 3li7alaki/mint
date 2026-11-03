@@ -64,8 +64,16 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 	}
 
 	var paths []string
+	baselineRef := ""
+	if state.BaselineRef != nil {
+		baselineRef = *state.BaselineRef
+	}
 	if state.BaselineTree != nil {
 		result.Mode = "replay"
+		if err := snapshot.EnsureBaseline(root, *state.BaselineTree, baselineRef); err != nil {
+			result.Error = err.Error()
+			return result
+		}
 		var err error
 		paths, _, _, err = snapshot.ChangedSince(root, *state.BaselineTree)
 		if err != nil {
@@ -123,6 +131,10 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 	prepare := specschema.ResolvePrepare(spec)
 	var prepareErr error
 	if state.BaselineTree != nil {
+		if err := snapshot.EnsureBaseline(root, *state.BaselineTree, baselineRef); err != nil {
+			result.Error = err.Error()
+			return result
+		}
 		worktree, err := replay.Prepare(root, *state.BaselineTree, specschema.ResolveProtected(spec))
 		if err != nil {
 			result.Error = err.Error()

@@ -28,6 +28,9 @@ freshness.
    external observations carry only the trust of their attester.
 7. Unit policy is explicit. mint runs declared gates and never guesses commands.
 8. State is global, private, repository-keyed, and worktree-isolated. No repo-local state exists.
+   mint writes nothing in the working tree. In the repository's Git directory it keeps attempt
+   baselines under `refs/mint/baselines/` (with their commit objects), deleted locally when the
+   attempt ends, and creates temporary replay worktrees under `.git/worktrees` while verifying.
 9. JSON schemas are versioned; human output is never the integration protocol.
 10. SlayZone and every future driver integrate through the same generic protocol.
 

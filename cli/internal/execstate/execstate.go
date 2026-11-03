@@ -2,10 +2,10 @@
 package execstate
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -116,7 +116,13 @@ func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 		return nil, fmt.Errorf("Capture baseline tree: %w", err)
 	}
 	worktreeID := strings.TrimPrefix(statehome.Resolve(root).WorktreeID, "sha256:")
-	baselineRef := fmt.Sprintf(snapshot.BaselineRefPrefix+"%s/%s/%s/%s", worktreeID[:16], slug, specID, attemptID)
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
+		return nil, fmt.Errorf("Generate baseline ref suffix: %w", err)
+	}
+	// Same-path machines with the same attempt ID must not collide when pushing;
+	// leftover refs must not block re-init after an attempt state is removed.
+	baselineRef := fmt.Sprintf(snapshot.BaselineRefPrefix+"%s/%s/%s/%s/%x", worktreeID[:16], slug, specID, attemptID, random)
 	baselineCommit, err := snapshot.PinBaseline(root, baselineRef, baseline)
 	if err != nil {
 		return nil, fmt.Errorf("Pin baseline tree: %w", err)
@@ -135,9 +141,7 @@ func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 	}
 	if err := writeNew(root, slug, specID, attemptID, state); err != nil {
 		// Preserve the write error and delete only the ref value this attempt created.
-		cleanup := exec.Command("git", "update-ref", "-d", baselineRef, baselineCommit)
-		cleanup.Dir = root
-		_ = cleanup.Run()
+		_ = snapshot.DeleteBaselineRef(root, baselineRef, baselineCommit)
 		return nil, err
 	}
 	return state, nil
@@ -180,20 +184,37 @@ func SetStatus(root, slug, specID, status, attemptID string, commit *string) (*S
 	if !statuses[status] {
 		return nil, fmt.Errorf("invalid status %q", status)
 	}
-	return mutate(root, slug, specID, attemptID, func(state *State) error {
-		if state.CompletedAt != nil && state.Status != status {
-			return fmt.Errorf("attempt %s is terminal (%s) and immutable", attemptID, state.Status)
+	unlock, err := lockAttempt(root, slug, specID, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	state, ok := Read(root, slug, specID, attemptID)
+	if !ok {
+		return nil, fmt.Errorf("attempt %s for %s/%s does not exist; run mint exec init", attemptID, slug, specID)
+	}
+	if state.CompletedAt != nil {
+		if state.Status == status {
+			return state, nil
 		}
-		state.Status = status
-		if status != "running" {
-			now := time.Now().UTC().Format(time.RFC3339Nano)
-			state.CompletedAt = &now
-		}
-		if commit != nil {
-			state.Commit = commit
-		}
-		return nil
-	})
+		return nil, fmt.Errorf("attempt %s is terminal (%s) and immutable", attemptID, state.Status)
+	}
+	state.Status = status
+	if status != "running" {
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		state.CompletedAt = &now
+	}
+	if commit != nil {
+		state.Commit = commit
+	}
+	if err := statehome.WriteJSON(Path(root, slug, specID, attemptID), state); err != nil {
+		return nil, err
+	}
+	if status != "running" && state.BaselineRef != nil && state.BaselineCommit != nil {
+		// Cleanup cannot cost a finished attempt its receipt; clean collects leftovers.
+		_ = snapshot.DeleteBaselineRef(root, *state.BaselineRef, *state.BaselineCommit)
+	}
+	return state, nil
 }
 
 func ValidateProvenance(value Provenance) (Provenance, error) {

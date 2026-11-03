@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"mint/internal/execstate"
 	"mint/internal/receipt"
+	"mint/internal/snapshot"
 	"mint/internal/statehome"
 )
 
@@ -23,11 +26,25 @@ func Run(root string, flags Flags, stdout io.Writer) (int, error) {
 		return nil
 	})
 	claims := receipt.OrphanClaims(root)
-	if len(locks) == 0 && len(claims) == 0 {
-		fmt.Fprintln(stdout, "nothing to clean")
+	stale, unparseable, err := staleBaselineRefs(root)
+	if err != nil {
+		return 1, err
+	}
+	if len(stale) > 0 {
+		fmt.Fprintf(stdout, "%d stale baseline ref(s)\n", len(stale))
+	}
+	if unparseable > 0 {
+		fmt.Fprintf(stdout, "%d unparseable baseline ref(s) (left untouched)\n", unparseable)
+	}
+	if len(locks) == 0 && len(claims) == 0 && len(stale) == 0 {
+		if unparseable == 0 {
+			fmt.Fprintln(stdout, "nothing to clean")
+		}
 		return 0, nil
 	}
-	fmt.Fprintf(stdout, "%d orphanable lock file(s) and %d incomplete completion claim(s) in this worktree state\n", len(locks), len(claims))
+	if len(locks)+len(claims) > 0 {
+		fmt.Fprintf(stdout, "%d orphanable lock file(s) and %d incomplete completion claim(s) in this worktree state\n", len(locks), len(claims))
+	}
 	if !flags.Yes {
 		fmt.Fprintln(stdout, "re-run with --yes after confirming no mint process is writing this worktree")
 		return 0, nil
@@ -37,6 +54,62 @@ func Run(root string, flags Flags, stdout io.Writer) (int, error) {
 			return 1, err
 		}
 	}
-	fmt.Fprintf(stdout, "removed %d orphanable state file(s)\n", len(locks)+len(claims))
+	if len(locks)+len(claims) > 0 {
+		fmt.Fprintf(stdout, "removed %d orphanable state file(s)\n", len(locks)+len(claims))
+	}
+	for _, ref := range stale {
+		if err := snapshot.DeleteBaselineRef(root, ref.name, ref.commit); err != nil {
+			return 1, err
+		}
+	}
+	if len(stale) > 0 {
+		fmt.Fprintf(stdout, "removed %d stale baseline ref(s)\n", len(stale))
+	}
 	return 0, nil
+}
+
+type baselineRef struct{ name, commit string }
+
+func staleBaselineRefs(root string) ([]baselineRef, int, error) {
+	cmd := exec.Command("git", "for-each-ref", "--format=%(refname) %(objectname)", snapshot.BaselineRefPrefix)
+	cmd.Dir = root
+	refs, err := cmd.Output()
+	if err != nil {
+		return nil, 0, fmt.Errorf("List baseline refs: %w", err)
+	}
+	if len(refs) == 0 {
+		return nil, 0, nil
+	}
+	// NUL-delimited porcelain preserves paths containing newlines or quotes.
+	cmd = exec.Command("git", "worktree", "list", "--porcelain", "-z")
+	cmd.Dir = root
+	listed, err := cmd.Output()
+	if err != nil {
+		return nil, 0, fmt.Errorf("List worktrees: %w", err)
+	}
+	worktrees := map[string]string{}
+	for _, field := range strings.Split(string(listed), "\x00") {
+		if path, ok := strings.CutPrefix(field, "worktree "); ok {
+			id := strings.TrimPrefix(statehome.Resolve(path).WorktreeID, "sha256:")
+			worktrees[id[:16]] = path
+		}
+	}
+	var stale []baselineRef
+	unparseable := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(refs)), "\n") {
+		name, commit, _ := strings.Cut(line, " ")
+		parts := strings.Split(strings.TrimPrefix(name, snapshot.BaselineRefPrefix), "/")
+		if len(parts) < 5 {
+			unparseable++
+			continue
+		}
+		if path, live := worktrees[parts[0]]; live {
+			state, ok := execstate.Read(path, parts[1], parts[2], parts[3])
+			if ok && state.Status == "running" && state.BaselineRef != nil && *state.BaselineRef == name {
+				continue
+			}
+		}
+		stale = append(stale, baselineRef{name, commit})
+	}
+	return stale, unparseable, nil
 }

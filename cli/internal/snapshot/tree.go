@@ -64,9 +64,12 @@ func PinBaseline(root, ref, tree string) (string, error) {
 		"GIT_AUTHOR_NAME=mint", "GIT_AUTHOR_EMAIL=mint@invalid",
 		"GIT_COMMITTER_NAME=mint", "GIT_COMMITTER_EMAIL=mint@invalid",
 		"GIT_AUTHOR_DATE=1970-01-01T00:00:00Z", "GIT_COMMITTER_DATE=1970-01-01T00:00:00Z")
-	out, err := cmd.CombinedOutput()
+	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("Create baseline commit: %w: %s", err, out)
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return "", fmt.Errorf("Create baseline commit: %w: %s", err, exitErr.Stderr)
+		}
+		return "", fmt.Errorf("Create baseline commit: %w", err)
 	}
 	commit := strings.TrimSpace(string(out))
 	// The commit's object ID supplies the hash width for SHA-1 and SHA-256 repos.
@@ -74,6 +77,21 @@ func PinBaseline(root, ref, tree string) (string, error) {
 		return "", fmt.Errorf("Create baseline ref %q (must not already exist): %w", ref, err)
 	}
 	return commit, nil
+}
+
+// DeleteBaselineRef deletes only a local mint baseline with the expected value.
+func DeleteBaselineRef(root, ref, commit string) error {
+	if !strings.HasPrefix(ref, BaselineRefPrefix) {
+		return fmt.Errorf("Invalid baseline ref %q: must start with %q", ref, BaselineRefPrefix)
+	}
+	if commit == "" {
+		return fmt.Errorf("Baseline commit is required for guarded deletion")
+	}
+	// Never follow a symbolic baseline ref outside the mint namespace.
+	if _, err := git(root, "update-ref", "--no-deref", "-d", "--", ref, commit); err != nil {
+		return fmt.Errorf("Delete baseline ref %q: %w", ref, err)
+	}
+	return nil
 }
 
 // EnsureBaseline fetches a missing baseline from origin when its ref is known.

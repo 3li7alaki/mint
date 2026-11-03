@@ -35,6 +35,21 @@ Worktree identity comes from the canonical worktree root and worktree Git direct
 worktrees therefore aggregate under one repository while keeping all mutable evidence isolated.
 There is no repo-local compatibility reader or migration path.
 
+Each attempt pins its baseline under
+`refs/mint/baselines/<wt16>/<slug>/<specId>/<attemptId>/<rand>`, where `wt16` is the first
+16 hex characters of the worktree ID and `rand` is 16 random hex characters. mint deletes
+the local ref when the attempt ends. To verify on another machine, the driver must first
+publish the baseline refs:
+
+```bash
+git push origin 'refs/mint/baselines/*:refs/mint/baselines/*'
+```
+
+When the baseline object is missing, mint fetches the one recorded ref by name from `origin`.
+`mint clean` previews local leftovers and `mint clean --yes` prunes them. Remote copies belong
+to the driver, which can delete one with `git push origin --delete <ref>`. mint never deletes
+a remote ref.
+
 ## Attempts and provenance
 
 An attempt is one bounded effort against a unit. Initialize it with generic provenance:

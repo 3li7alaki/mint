@@ -1,6 +1,7 @@
 package execstate
 
 import (
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -35,10 +36,12 @@ func TestInitPinsDistinctRefsForLinkedWorktrees(t *testing.T) {
 			t.Fatalf("missing baseline state: %#v", state)
 		}
 		id := strings.TrimPrefix(statehome.Resolve(worktree).WorktreeID, "sha256:")
-		want := "refs/mint/baselines/" + id[:16] + "/unit/001/a1"
-		if *state.BaselineRef != want {
-			t.Fatalf("ref=%q want=%q", *state.BaselineRef, want)
+		prefix := "refs/mint/baselines/" + id[:16] + "/unit/001/a1/"
+		suffix := strings.TrimPrefix(*state.BaselineRef, prefix)
+		if _, err := hex.DecodeString(suffix); err != nil || len(suffix) != 16 || suffix != strings.ToLower(suffix) {
+			t.Fatalf("ref=%q want=%q followed by 16 lowercase hex characters", *state.BaselineRef, prefix)
 		}
+		want := *state.BaselineRef
 		if got := baselineGit(t, worktree, "rev-parse", want); got != *state.BaselineCommit {
 			t.Fatalf("commit=%q want=%q", got, *state.BaselineCommit)
 		}

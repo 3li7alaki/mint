@@ -231,8 +231,8 @@ func TestClauseVerifiableCompletion(t *testing.T) {
 	input.ChangedFiles = []string{"README.md", "docs/x.md"}
 	input.RequiredReviews = []string{"security"}
 	input.Reviews = map[string]execstate.Review{}
-	if c1 := clauseResult(t, Enforce(input), 1); !c1.Pass {
-		t.Fatalf("docs-only declared review should be no-op: %#v", c1)
+	if c1 := clauseResult(t, Enforce(input), 1); c1.Pass || !strings.Contains(reason(c1), "security (not run)") {
+		t.Fatalf("docs-only diff should still require declared reviews: %#v", c1)
 	}
 
 	input = passingInput()
@@ -1577,6 +1577,7 @@ func TestVendorDiversityWaiver(t *testing.T) {
 	// One vendor on the box: maker and checker are both anthropic.
 	base := func() Input {
 		input := passingInput()
+		input.CheckerRan = true
 		input.ChangedFiles = []string{"cli/lib/floor-kernel.js"}
 		input.Patch = unifiedPatch("cli/lib/floor-kernel.js", "const t = authToken(req)")
 		input.Verdict["adversarialReviewed"] = true

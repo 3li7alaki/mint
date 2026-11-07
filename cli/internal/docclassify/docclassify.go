@@ -9,16 +9,20 @@ import (
 
 var DocPatterns = []string{
 	"*.md", "*.txt", "*.mdx", "LICENSE*", "CHANGELOG*",
-	".gitignore", ".gitattributes",
 	"*.png", "*.jpg", "*.jpeg", "*.gif", "*.svg", "*.ico",
 	"*.woff", "*.woff2", "*.ttf", "*.eot",
 	"docs/**",
 }
 
 func IsDocPath(path string) bool {
+	base := filepath.Base(path)
+	// Git policy files affect snapshots and normalization, even under docs/.
+	if base == ".gitignore" || base == ".gitattributes" {
+		return false
+	}
 	for _, pattern := range DocPatterns {
 		if !strings.Contains(pattern, "/") {
-			if scopematch.MatchesAllowed(filepath.Base(path), pattern) {
+			if scopematch.MatchesAllowed(base, pattern) {
 				return true
 			}
 			continue

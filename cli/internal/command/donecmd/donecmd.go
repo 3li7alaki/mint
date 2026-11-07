@@ -144,7 +144,8 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			}
 		}
 	} else if input.Verdict != nil {
-		if input.Verdict["source"] == "checker" {
+		source, _ := input.Verdict["source"].(string)
+		if strings.EqualFold(strings.TrimSpace(source), "checker") {
 			return 1, fmt.Errorf("source %q is reserved for a checker mint runs; use --checker", "checker")
 		}
 		if _, exists := input.Verdict["source"]; !exists {

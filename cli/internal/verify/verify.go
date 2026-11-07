@@ -89,7 +89,10 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 			paths = append(paths, file.Path)
 		}
 	}
-	if docclassify.IsDocsOnly(paths) {
+	specBytes, _ := os.ReadFile(specPath)
+	spec := string(specBytes)
+	gates := specschema.ResolveSpecGates(spec)
+	if len(gates) == 0 && docclassify.IsDocsOnly(paths) {
 		if _, err := execstate.RecordGate(root, slug, specID, "tier", "skip", attemptID); err != nil {
 			result.Error = err.Error()
 			return result
@@ -98,9 +101,6 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 		return result
 	}
 
-	specBytes, _ := os.ReadFile(specPath)
-	spec := string(specBytes)
-	gates := specschema.ResolveSpecGates(spec)
 	labels := make([]string, 0, len(gates))
 	for label := range gates {
 		labels = append(labels, label)

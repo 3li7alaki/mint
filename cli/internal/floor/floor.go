@@ -328,6 +328,10 @@ func clauseMakerChecker(input Input) clauseVerdict {
 // Waiving drops safety-tier checking to normal independence, not to none: the
 // maker still cannot accept its own execution.
 func vendorDiversityWaived(input Input) bool {
+	// Only a checker mint ran may waive vendor diversity; verdict files are caller-supplied.
+	if !input.CheckerRan {
+		return false
+	}
 	if _, declared := safetyTier(input); declared {
 		return false
 	}
@@ -471,19 +475,6 @@ func missingDeclaredReviews(input Input) string {
 	if len(required) == 0 {
 		return ""
 	}
-	if len(input.ChangedFiles) > 0 {
-		docsOnly := true
-		for _, file := range input.ChangedFiles {
-			if !docclassify.IsDocPath(file) {
-				docsOnly = false
-				break
-			}
-		}
-		if docsOnly {
-			return ""
-		}
-	}
-
 	var unmet []string
 	for _, lens := range required {
 		review, ok := input.Reviews[lens]

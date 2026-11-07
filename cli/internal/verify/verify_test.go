@@ -237,11 +237,11 @@ func TestRunDocsOnlyUsesBaseline(t *testing.T) {
 	}
 	write(t, filepath.Join(root, "README.md"), "worker docs\n")
 	result := Run(root, "unit", "001", "a1", spec)
-	if !result.OK || result.Tier != "skip" || result.Mode != "replay" || result.Error != "" {
+	if result.OK || result.Tier != "full" || result.Results["tests"] != "fail" || result.Mode != "replay" || result.Error != "" {
 		t.Fatalf("result=%#v", result)
 	}
-	if _, err := os.Stat(unitstore.GateLogDir(root, "unit", "001", "a1")); !os.IsNotExist(err) {
-		t.Fatalf("docs-only run created logs: %v", err)
+	if _, err := os.Stat(unitstore.GateLogDir(root, "unit", "001", "a1")); err != nil {
+		t.Fatalf("docs-only declared gates did not create logs: %v", err)
 	}
 }
 

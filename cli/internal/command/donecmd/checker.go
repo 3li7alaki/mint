@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -20,7 +21,7 @@ const DefaultCheckerTimeout = 15 * time.Minute
 
 const checkerOutputLimit = 1 << 20 // Bound checker output to 1 MiB.
 
-func runChecker(root, command string, provenance execstate.Provenance, timeout time.Duration, input floor.Input) map[string]any {
+func runChecker(root, command string, provenance execstate.Provenance, timeout time.Duration, input floor.Input, output ...io.Writer) map[string]any {
 	verdict := map[string]any{
 		"schemaVersion": 1, "accepted": false, "source": "checker",
 		"executor": provenance.Executor, "vendor": provenance.Vendor,
@@ -82,6 +83,13 @@ func runChecker(root, command string, provenance execstate.Provenance, timeout t
 	var stderr checkerOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
+	for _, dst := range output {
+		_, _ = io.WriteString(dst, stdout.buffer.String())
+		if stdout.buffer.Len() > 0 && stderr.buffer.Len() > 0 && !strings.HasSuffix(stdout.buffer.String(), "\n") {
+			_, _ = io.WriteString(dst, "\n")
+		}
+		_, _ = io.WriteString(dst, stderr.buffer.String())
+	}
 	if err != nil && cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
@@ -99,8 +107,10 @@ func runChecker(root, command string, provenance execstate.Provenance, timeout t
 		return fail(reason)
 	}
 	first := true
-	for _, line := range strings.Split(stdout.buffer.String(), "\n") {
-		line = strings.TrimSpace(line)
+	attestations := map[string]string{}
+	lines := strings.Split(stdout.buffer.String(), "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
 		if line == "" {
 			continue
 		}
@@ -118,10 +128,33 @@ func runChecker(root, command string, provenance execstate.Provenance, timeout t
 		if !strings.HasPrefix(line, "ATTEST ") {
 			continue
 		}
-		name, reason, ok := strings.Cut(strings.TrimPrefix(line, "ATTEST "), ": ")
+		name, reason, ok := strings.Cut(strings.TrimPrefix(line, "ATTEST "), ":")
+		name = strings.TrimSpace(name)
 		reason = strings.TrimSpace(reason)
-		if !ok || reason == "" {
+		if !ok || name == "" {
 			continue
+		}
+		if reason == "" {
+			var continuation []string
+			for i+1 < len(lines) {
+				next := strings.TrimSpace(lines[i+1])
+				if next == "" || strings.HasPrefix(next, "ATTEST ") {
+					break
+				}
+				continuation = append(continuation, next)
+				i++
+			}
+			reason = strings.Join(continuation, " ")
+		}
+		if reason == "" {
+			warnings, _ := verdict["checkerWarnings"].([]string)
+			verdict["checkerWarnings"] = append(warnings, fmt.Sprintf("ATTEST %s had no reason; put it on the same line", name))
+			continue
+		}
+		// vendorDiversity is a waiver, not a review lens, so it must never satisfy a declared review.
+		if name != "vendorDiversity" {
+			attestations[name] = reason
+			verdict["attestations"] = attestations
 		}
 		switch name {
 		case "adversarial", "safety", "tampering":
@@ -136,6 +169,40 @@ func runChecker(root, command string, provenance execstate.Provenance, timeout t
 		return fail("checker produced empty output")
 	}
 	return verdict
+}
+
+// Resolve only a literal shell word; expansions must remain the shell's responsibility.
+func checkerCommandPath(command string) string {
+	var word strings.Builder
+	var quote rune
+	escaped := false
+	for _, c := range strings.TrimLeft(command, " \t\n") {
+		switch {
+		case escaped:
+			if quote == '"' && !strings.ContainsRune("$`\"\\\n", c) {
+				word.WriteRune('\\')
+			}
+			if c != '\n' {
+				word.WriteRune(c)
+			}
+			escaped = false
+		case c == '\\' && quote != '\'':
+			escaped = true
+		case c == quote:
+			quote = 0
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+		case quote == 0 && strings.ContainsRune(" \t\n;&|<>()", c):
+			return word.String()
+		case quote == 0 && (strings.ContainsRune("*?[~", c) || (c == '=' && !strings.Contains(word.String(), "/"))):
+			return ""
+		case quote != '\'' && strings.ContainsRune("$`", c):
+			return ""
+		default:
+			word.WriteRune(c)
+		}
+	}
+	return word.String()
 }
 
 type checkerOutput struct {

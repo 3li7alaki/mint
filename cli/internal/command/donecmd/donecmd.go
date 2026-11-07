@@ -1,9 +1,11 @@
 package donecmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -56,7 +58,19 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			ExecutionRef: flags.CheckerExecutionRef,
 		})
 		if err != nil {
-			return 1, fmt.Errorf("checker provenance: %w", err)
+			return 1, fmt.Errorf("checker provenance: --checker-%s", strings.Replace(err.Error(), "executionRef", "execution-ref", 1))
+		}
+		if path := checkerCommandPath(flags.Checker); strings.Contains(path, "/") {
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(root, path)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				return 1, fmt.Errorf("--checker path %q: %w", path, err)
+			}
+			if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+				return 1, fmt.Errorf("--checker path %q is not executable", path)
+			}
 		}
 		if flags.CheckerTimeout == 0 {
 			flags.CheckerTimeout = DefaultCheckerTimeout
@@ -106,10 +120,27 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 		fmt.Fprintln(stderr, err)
 		return 1, nil
 	}
+	var checkerLog string
+	var checkerText bytes.Buffer
+	var checkerWarnings []string
 	if flags.Checker != "" {
-		input.Verdict = runChecker(root, flags.Checker, checker, flags.CheckerTimeout, input)
+		input.Verdict = runChecker(root, flags.Checker, checker, flags.CheckerTimeout, input, &checkerText)
+		checkerLog = filepath.Join(unitstore.GateLogDir(root, slug, specID, attemptID), "checker.log")
+		if err := statehome.Write(checkerLog, checkerText.Bytes()); err != nil {
+			return 1, fmt.Errorf("checker log: %w", err)
+		}
+		checkerWarnings, _ = input.Verdict["checkerWarnings"].([]string)
+		if !flags.JSON {
+			for _, warning := range checkerWarnings {
+				fmt.Fprintln(stderr, warning)
+			}
+		}
 		if accepted, _ := input.Verdict["accepted"].(bool); !accepted {
 			fmt.Fprintln(stderr, "checker:", input.Verdict["checkerReason"])
+			if !flags.JSON {
+				lines := strings.SplitN(strings.TrimSuffix(checkerText.String(), "\n"), "\n", 21)
+				fmt.Fprintln(stderr, "checker said:\n"+strings.Join(lines[:min(20, len(lines))], "\n"))
+			}
 		}
 	} else if input.Verdict != nil {
 		if _, exists := input.Verdict["source"]; !exists {
@@ -163,15 +194,20 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 	}
 	if flags.JSON {
 		output := struct {
-			SchemaVersion int                  `json:"schemaVersion"`
-			Pass          bool                 `json:"pass"`
-			Clauses       []floor.ClauseResult `json:"clauses"`
-			Failed        []int                `json:"failed"`
-			Receipt       *receipt.Record      `json:"receipt,omitempty"`
-			ReceiptPath   string               `json:"receiptPath,omitempty"`
+			SchemaVersion   int                  `json:"schemaVersion"`
+			Pass            bool                 `json:"pass"`
+			Clauses         []floor.ClauseResult `json:"clauses"`
+			Failed          []int                `json:"failed"`
+			Receipt         *receipt.Record      `json:"receipt,omitempty"`
+			ReceiptPath     string               `json:"receiptPath,omitempty"`
+			CheckerLog      string               `json:"checkerLog,omitempty"`
+			CheckerOutput   string               `json:"checkerOutput"`
+			CheckerWarnings []string             `json:"checkerWarnings,omitempty"`
 		}{
 			SchemaVersion: 1, Pass: result.Pass, Clauses: result.Clauses, Failed: result.Failed,
 			Receipt: issued, ReceiptPath: relativePath(root, receiptPath),
+			CheckerLog: checkerLog, CheckerOutput: checkerText.String()[:min(64<<10, checkerText.Len())],
+			CheckerWarnings: checkerWarnings,
 		}
 		b, err := json.MarshalIndent(output, "", "  ")
 		if err != nil {

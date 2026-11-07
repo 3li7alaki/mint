@@ -1,6 +1,7 @@
 package cleancmd
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -73,9 +74,23 @@ type baselineRef struct{ name, commit string }
 func staleBaselineRefs(root string) ([]baselineRef, int, error) {
 	cmd := exec.Command("git", "for-each-ref", "--format=%(refname) %(objectname)", snapshot.BaselineRefPrefix)
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	refs, err := cmd.Output()
 	if err != nil {
-		return nil, 0, fmt.Errorf("List baseline refs: %w", err)
+		if strings.Contains(stderr.String(), "not a git repository (or any of the parent directories)") {
+			// A broken .git also produces this message; preserve that failure.
+			for dir := filepath.Clean(root); ; dir = filepath.Dir(dir) {
+				if _, statErr := os.Lstat(filepath.Join(dir, ".git")); !os.IsNotExist(statErr) {
+					break
+				}
+				if dir == filepath.Dir(dir) {
+					return nil, 0, nil
+				}
+			}
+		}
+		return nil, 0, fmt.Errorf("List baseline refs: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	if len(refs) == 0 {
 		return nil, 0, nil
@@ -83,9 +98,11 @@ func staleBaselineRefs(root string) ([]baselineRef, int, error) {
 	// NUL-delimited porcelain preserves paths containing newlines or quotes.
 	cmd = exec.Command("git", "worktree", "list", "--porcelain", "-z")
 	cmd.Dir = root
+	stderr.Reset()
+	cmd.Stderr = &stderr
 	listed, err := cmd.Output()
 	if err != nil {
-		return nil, 0, fmt.Errorf("List worktrees: %w", err)
+		return nil, 0, fmt.Errorf("List worktrees: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	worktrees := map[string]string{}
 	for _, field := range strings.Split(string(listed), "\x00") {

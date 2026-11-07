@@ -267,6 +267,8 @@ func TestCheckerBuildsOnlyKnownAttestations(t *testing.T) {
 		"safetyReviewed": true, "safetyReason": "checked trust boundaries",
 		"tamperingReviewed": true, "tamperingReason": "reviewed workflow edits",
 		"vendorDiversityWaived": true, "vendorDiversityReason": "only one vendor available",
+		// Unknown names match declared review lenses; vendorDiversity is excluded because it is a waiver.
+		"attestations": map[string]string{"adversarial": "exercised boundary inputs", "safety": "checked trust boundaries", "tampering": "reviewed workflow edits", "unknown": "ignore this name"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("verdict=%v want=%v", got, want)

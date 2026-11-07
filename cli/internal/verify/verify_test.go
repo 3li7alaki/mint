@@ -232,7 +232,7 @@ func TestRunDocsOnlyUsesBaseline(t *testing.T) {
 	spec := unitstore.SpecPath(root, "unit", "001")
 	write(t, spec, `<task><gates>tests: false</gates></task>`)
 	maker := &execstate.Maker{Executor: "codex", Vendor: "openai", Model: "gpt", Locality: "remote", ExecutionRef: "maker"}
-	if _, err := execstate.Init(root, "unit", "001", "a1", maker); err != nil {
+	if _, err := execstate.Init(root, "unit", "001", "a1", maker, execstate.InitOptions{AllowDirtyBaseline: true}); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(root, "README.md"), "worker docs\n")
@@ -357,6 +357,7 @@ func TestRunGateResults(t *testing.T) {
 			if tc.gate == "./script.sh" {
 				write(t, filepath.Join(root, "script.sh"), "#!/bin/sh\nexit 0\n")
 				run(t, root, "add", "script.sh")
+				run(t, root, "commit", "-qm", "non-executable gate fixture")
 			}
 			prepare := ""
 			if tc.prepare != "" {

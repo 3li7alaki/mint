@@ -50,6 +50,30 @@ func CaptureTree(root string) (string, error) {
 	return strings.TrimSpace(tree), nil
 }
 
+// UncommittedPaths compares a captured tree with HEAD, or an empty unborn tree.
+func UncommittedPaths(root, tree string) ([]string, error) {
+	head, err := git(root, "rev-parse", "--verify", "--quiet", "HEAD^{tree}")
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+			return nil, fmt.Errorf("Resolve HEAD tree: %w", err)
+		}
+		// mktree uses the repository's object format rather than a hardcoded hash.
+		head, err = git(root, "mktree")
+		if err != nil {
+			return nil, fmt.Errorf("Create empty tree: %w", err)
+		}
+	}
+	head = strings.TrimSpace(head)
+	if head == tree {
+		return nil, nil
+	}
+	paths, err := git(root, "diff-tree", "--no-renames", "-r", "--name-only", "-z", head, tree)
+	if err != nil {
+		return nil, fmt.Errorf("Compare baseline with HEAD: %w", err)
+	}
+	return strings.Split(strings.TrimSuffix(paths, "\x00"), "\x00"), nil
+}
+
 // PinBaseline makes a tree reachable through a deterministic commit and a new ref.
 func PinBaseline(root, ref, tree string) (string, error) {
 	if !strings.HasPrefix(ref, BaselineRefPrefix) {

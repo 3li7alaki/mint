@@ -117,6 +117,9 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 		SourceDigest:    source.Digest,
 		SetAside:        aside,
 	}
+	if state != nil {
+		input.BaselineDirty = state.BaselineDirty
+	}
 	if state != nil && state.Maker != nil {
 		input.MakerExecutor = state.Maker.Executor
 		input.MakerVendor = state.Maker.Vendor

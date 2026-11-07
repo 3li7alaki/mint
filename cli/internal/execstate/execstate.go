@@ -33,6 +33,7 @@ type State struct {
 	BaselineTree   *string           `json:"baselineTree,omitempty"`
 	BaselineRef    *string           `json:"baselineRef,omitempty"`
 	BaselineCommit *string           `json:"baselineCommit,omitempty"`
+	BaselineDirty  bool              `json:"baselineDirty,omitempty"`
 }
 
 type Provenance struct {
@@ -94,7 +95,11 @@ func Read(root, slug, specID, attemptID string) (*State, bool) {
 	return &state, true
 }
 
-func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
+type InitOptions struct {
+	AllowDirtyBaseline bool
+}
+
+func Init(root, slug, specID, attemptID string, maker *Maker, opts ...InitOptions) (*State, error) {
 	if err := validateSegments(slug, specID, attemptID); err != nil {
 		return nil, err
 	}
@@ -120,6 +125,19 @@ func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Capture baseline tree: %w", err)
 	}
+	paths, err := snapshot.UncommittedPaths(root, baseline)
+	if err != nil {
+		return nil, err
+	}
+	dirty := len(paths) > 0
+	if dirty && !(len(opts) > 0 && opts[0].AllowDirtyBaseline) {
+		shown := paths[:min(10, len(paths))]
+		more := ""
+		if len(paths) > len(shown) {
+			more = fmt.Sprintf(" (and %d more)", len(paths)-len(shown))
+		}
+		return nil, fmt.Errorf("uncommitted baseline paths: %q%s; commit or stash them, or pass --allow-dirty-baseline if this work is meant to be the baseline", shown, more)
+	}
 	worktreeID := strings.TrimPrefix(statehome.Resolve(root).WorktreeID, "sha256:")
 	random := make([]byte, 8)
 	if _, err := rand.Read(random); err != nil {
@@ -143,6 +161,7 @@ func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 		BaselineTree:   &baseline,
 		BaselineRef:    &baselineRef,
 		BaselineCommit: &baselineCommit,
+		BaselineDirty:  dirty,
 	}
 	if err := writeNew(root, slug, specID, attemptID, state); err != nil {
 		// Preserve the write error and delete only the ref value this attempt created.

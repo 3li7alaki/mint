@@ -60,6 +60,8 @@ mint exec init harden-token 001 --attempt maker-1 \
   --locality remote --execution-ref driver-run-42
 ```
 
+Init refuses uncommitted work unless `--allow-dirty-baseline` is passed, and the receipt records when the baseline was dirty.
+
 `executor`, `vendor`, `model`, `locality`, and `executionRef` are opaque attributable claims.
 A driver may add `--observed-by` and `--attestation`; mint stores them but owns no executor
 registry, binary adapter, default executor, or process lifecycle. Typed provenance is declared

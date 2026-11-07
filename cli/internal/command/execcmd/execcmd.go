@@ -15,16 +15,17 @@ import (
 )
 
 type Flags struct {
-	Attempt      string
-	Executor     string
-	Vendor       string
-	Model        string
-	Locality     string
-	ExecutionRef string
-	ObservedBy   string
-	Attestation  string
-	Commit       string
-	Timeout      time.Duration
+	Attempt            string
+	Executor           string
+	Vendor             string
+	Model              string
+	Locality           string
+	ExecutionRef       string
+	ObservedBy         string
+	Attestation        string
+	Commit             string
+	Timeout            time.Duration
+	AllowDirtyBaseline bool
 }
 
 func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int, error) {
@@ -34,14 +35,14 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 	switch args[0] {
 	case "init":
 		if len(args) != 3 {
-			return 1, fmt.Errorf("Usage: mint exec init <slug> <spec-id> [--attempt <id>] --executor <name> --vendor <name> --model <name> --locality <local|remote> [--execution-ref <ref>]")
+			return 1, fmt.Errorf("Usage: mint exec init <slug> <spec-id> [--attempt <id>] --executor <name> --vendor <name> --model <name> --locality <local|remote> [--execution-ref <ref>] [--allow-dirty-baseline]")
 		}
 		attemptID, err := newAttemptID(flags.Attempt)
 		if err != nil {
 			return 1, err
 		}
 		maker := provenance(flags, attemptID)
-		state, err := execstate.Init(root, args[1], args[2], attemptID, &maker)
+		state, err := execstate.Init(root, args[1], args[2], attemptID, &maker, execstate.InitOptions{AllowDirtyBaseline: flags.AllowDirtyBaseline})
 		if err != nil {
 			return 1, err
 		}

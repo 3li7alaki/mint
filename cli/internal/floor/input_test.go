@@ -15,6 +15,8 @@ import (
 )
 
 func TestBuildInputBaselineAndLegacyDiffs(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	cases := []struct {
 		name      string
 		base      string
@@ -49,7 +51,7 @@ func TestBuildInputBaselineAndLegacyDiffs(t *testing.T) {
 				if err := statehome.WriteJSON(execstate.Path(root, "unit", "001", "a1"), state); err != nil {
 					t.Fatal(err)
 				}
-			} else if _, err := execstate.Init(root, "unit", "001", "a1", maker); err != nil {
+			} else if _, err := execstate.Init(root, "unit", "001", "a1", maker, execstate.InitOptions{AllowDirtyBaseline: true}); err != nil {
 				t.Fatal(err)
 			}
 			if tc.name == "old baseline without ref" {
@@ -145,7 +147,7 @@ func TestBaselineConsumersFetchMissingTree(t *testing.T) {
 			spec := `<task><protected>tracked.go</protected><gates>tests: grep -q BASELINE tracked.go</gates></task>`
 			inputWrite(t, unitstore.SpecPath(a, "unit", "001"), spec)
 			maker := &execstate.Maker{Executor: "codex", Vendor: "openai", Model: "gpt", Locality: "remote", ExecutionRef: "maker"}
-			state, err := execstate.Init(a, "unit", "001", "a1", maker)
+			state, err := execstate.Init(a, "unit", "001", "a1", maker, execstate.InitOptions{AllowDirtyBaseline: true})
 			if err != nil {
 				t.Fatal(err)
 			}

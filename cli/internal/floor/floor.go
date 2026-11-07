@@ -27,6 +27,7 @@ type Input struct {
 	Patch             string
 	Gates             *GateResult
 	Verdict           map[string]any
+	CheckerRan        bool
 	MakerExecutor     string
 	MakerVendor       string
 	MakerModel        string
@@ -35,6 +36,7 @@ type Input struct {
 	TerminalState     string
 	RequiredReviews   []string
 	Reviews           map[string]execstate.Review
+	SourceDigest      string
 	// SetAside holds changed files that are outside this spec's scope but inside the
 	// can-modify of another attempt open in the same worktree during this one. They are
 	// already gone from ChangedFiles and Patch; clause 5 names them.
@@ -482,24 +484,56 @@ func missingDeclaredReviews(input Input) string {
 	}
 
 	var unmet []string
-	var lenses []string
 	for _, lens := range required {
 		review, ok := input.Reviews[lens]
+		why := ""
 		if !ok {
-			unmet = append(unmet, lens+" (not run)")
-			lenses = append(lenses, lens)
+			why = "not run"
+		} else if !review.Observed {
+			why = "declared, not observed"
 		} else if review.Verdict != "passed" {
-			unmet = append(unmet, lens+" ("+review.Verdict+")")
-			lenses = append(lenses, lens)
-		} else if reason := reviewIndependenceFailure(input, lens, review); reason != "" {
-			unmet = append(unmet, lens+" ("+reason+")")
-			lenses = append(lenses, lens)
+			why = review.Verdict
+		} else if input.SourceDigest != "" && review.SourceDigest != input.SourceDigest {
+			why = "source changed"
+		} else {
+			// Direct kernel callers may lack a snapshot; BuildInput always supplies one.
+			why = reviewIndependenceFailure(input, lens, review)
+		}
+		if why != "" && checkerAttests(input, lens) {
+			checker, _ := verdictProvenance(input.Verdict)
+			why = reviewIndependenceFailure(input, lens, execstate.Review{Provenance: checker})
+		}
+		if why != "" {
+			unmet = append(unmet, lens+" ("+why+")")
 		}
 	}
 	if len(unmet) == 0 {
 		return ""
 	}
-	return "declared review(s) not satisfied: " + strings.Join(unmet, ", ") + ", each lens requires a passing verdict with independent generic provenance"
+	return "declared review(s) not satisfied: " + strings.Join(unmet, ", ") + ", each lens requires an observed passing review or checker attestation with independent generic provenance"
+}
+
+func checkerAttests(input Input, lens string) bool {
+	// The verdict is caller-supplied JSON, so only mint's execution flag establishes trust.
+	if !input.CheckerRan {
+		return false
+	}
+	switch attestations := input.Verdict["attestations"].(type) {
+	case map[string]string:
+		if strings.TrimSpace(attestations[lens]) != "" {
+			return true
+		}
+	case map[string]any:
+		if reason, _ := attestations[lens].(string); strings.TrimSpace(reason) != "" {
+			return true
+		}
+	}
+	switch lens {
+	case "adversarial", "safety", "tampering":
+		reviewed, _ := input.Verdict[lens+"Reviewed"].(bool)
+		return reviewed
+	}
+	return false
 }
 
 func reviewIndependenceFailure(input Input, lens string, review execstate.Review) string {

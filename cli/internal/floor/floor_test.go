@@ -1394,6 +1394,7 @@ func reviewMap(entries ...string) map[string]execstate.Review {
 		reviews[entries[i]] = execstate.Review{
 			Verdict:    entries[i+1],
 			Provenance: execstate.Provenance{Executor: entries[i+2], Vendor: vendor, Model: entries[i+2], Locality: "remote", ExecutionRef: entries[i+3]},
+			Observed:   true, SourceDigest: "sha256:current",
 		}
 	}
 	return reviews

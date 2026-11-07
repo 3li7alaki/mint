@@ -78,13 +78,16 @@ Run only the gates declared in the unit:
 mint verify harden-token 001 --attempt maker-1
 ```
 
-mint never guesses stack commands. Record independently produced review results:
+mint never guesses stack commands. Run independent reviews:
 
 ```bash
-mint exec record-review harden-token 001 security passed --attempt maker-1 \
+mint exec run-review harden-token 001 security --attempt maker-1 \
   --executor opencode --vendor zai --model glm-5.2 --locality remote \
-  --execution-ref reviewer-run-9
+  --execution-ref reviewer-run-9 -- review-command
 ```
+
+A required lens is satisfied by a review mint ran, or by the checker's attestation for that lens.
+A typed-in review is recorded as declared and never satisfies a required lens.
 
 Normal work may be checked by the same executor/vendor only from a distinct execution reference.
 A different executor under the same vendor does not establish independence. Safety reviews and

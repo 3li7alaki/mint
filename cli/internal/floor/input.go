@@ -96,6 +96,10 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 	sort.Strings(inconclusive)
 	sort.Strings(failed)
 	verdict := ReadVerdict(opts.VerdictPath)
+	source, err := snapshot.Capture(root, base)
+	if err != nil {
+		return Input{}, err
+	}
 
 	input := Input{
 		Spec:         string(specBytes),
@@ -110,6 +114,7 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 		TerminalState:   opts.TerminalState,
 		RequiredReviews: resolveRequiredReviews(opts.SpecPath),
 		Reviews:         attachedReviews(root, opts.Slug, opts.SpecID, opts.AttemptID),
+		SourceDigest:    source.Digest,
 		SetAside:        aside,
 	}
 	if state != nil && state.Maker != nil {

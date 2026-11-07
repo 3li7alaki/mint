@@ -125,6 +125,7 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 	var checkerWarnings []string
 	if flags.Checker != "" {
 		input.Verdict = runChecker(root, flags.Checker, checker, flags.CheckerTimeout, input, &checkerText)
+		input.CheckerRan = true
 		checkerLog = filepath.Join(unitstore.GateLogDir(root, slug, specID, attemptID), "checker.log")
 		if err := statehome.Write(checkerLog, checkerText.Bytes()); err != nil {
 			return 1, fmt.Errorf("checker log: %w", err)
@@ -143,6 +144,9 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			}
 		}
 	} else if input.Verdict != nil {
+		if input.Verdict["source"] == "checker" {
+			return 1, fmt.Errorf("source %q is reserved for a checker mint runs; use --checker", "checker")
+		}
 		if _, exists := input.Verdict["source"]; !exists {
 			input.Verdict["source"] = "declared"
 		}
@@ -201,7 +205,7 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			Receipt         *receipt.Record      `json:"receipt,omitempty"`
 			ReceiptPath     string               `json:"receiptPath,omitempty"`
 			CheckerLog      string               `json:"checkerLog,omitempty"`
-			CheckerOutput   string               `json:"checkerOutput"`
+			CheckerOutput   string               `json:"checkerOutput,omitempty"`
 			CheckerWarnings []string             `json:"checkerWarnings,omitempty"`
 		}{
 			SchemaVersion: 1, Pass: result.Pass, Clauses: result.Clauses, Failed: result.Failed,

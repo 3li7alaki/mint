@@ -195,6 +195,18 @@ func parseExecArgs(args []string) ([]string, execcmd.Flags, error) {
 		arg := args[i]
 		var target *string
 		switch arg {
+		case "--":
+			return append(out, args[i:]...), flags, nil
+		case "--timeout":
+			value, err := next(args, &i, arg)
+			if err != nil {
+				return nil, flags, err
+			}
+			flags.Timeout, err = time.ParseDuration(value)
+			if err != nil || flags.Timeout <= 0 {
+				return nil, flags, fmt.Errorf("--timeout requires a positive Go duration")
+			}
+			continue
 		case "--attempt":
 			target = &flags.Attempt
 		case "--executor":

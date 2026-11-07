@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"mint/internal/execstate"
+	"mint/internal/floor"
+	"mint/internal/proc"
 	"mint/internal/unitstore"
 )
 
@@ -22,6 +24,7 @@ type Flags struct {
 	ObservedBy   string
 	Attestation  string
 	Commit       string
+	Timeout      time.Duration
 }
 
 func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int, error) {
@@ -58,6 +61,79 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 		}
 		return printJSON(stdout, state)
 
+	case "run-review":
+		if len(args) < 6 || args[4] != "--" || strings.TrimSpace(strings.Join(args[5:], " ")) == "" {
+			return 1, fmt.Errorf("Usage: mint exec run-review <slug> <spec-id> <lens> [--timeout <duration>] -- <command...>")
+		}
+		if !execstate.IsLiteralSegment(args[1]) || !execstate.IsLiteralSegment(args[2]) || !execstate.IsLiteralSegment(args[3]) {
+			return 1, fmt.Errorf("slug, spec-id and lens must be literal path segments")
+		}
+		if flags.Timeout < 0 {
+			return 1, fmt.Errorf("--timeout must be positive")
+		}
+		if flags.Timeout == 0 {
+			flags.Timeout = 15 * time.Minute // Match the acceptance checker's review budget.
+		}
+		attemptID, err := resolveAttemptID(root, args[1], args[2], flags.Attempt)
+		if err != nil {
+			return 1, err
+		}
+		reviewer, err := execstate.ValidateProvenance(provenance(flags, ""))
+		if err != nil {
+			return 1, fmt.Errorf("review provenance: %w", err)
+		}
+		state, ok := execstate.Read(root, args[1], args[2], attemptID)
+		if !ok || state.CompletedAt != nil {
+			return 1, fmt.Errorf("review requires an existing non-terminal attempt")
+		}
+		input, err := floor.BuildInput(root, floor.BuildOptions{
+			Slug: args[1], SpecID: args[2], AttemptID: attemptID, SpecPath: unitstore.SpecPath(root, args[1], args[2]),
+		})
+		if err != nil {
+			return 1, err
+		}
+		stdin, err := floor.ReviewPayload(input)
+		if err != nil {
+			return 1, err
+		}
+		command := strings.Join(args[5:], " ")
+		out, diagnostics, exceeded, timedOut, runErr := proc.RunCommand(root, command, stdin, flags.Timeout)
+		verdict, reason := "failed", "malformed review first line: expected PASS: <reason> or FAIL: <reason>"
+		for _, line := range strings.Split(string(out), "\n") {
+			if line = strings.TrimSpace(line); line == "" {
+				continue
+			}
+			decision, detail, valid := strings.Cut(line, ": ")
+			if valid && strings.TrimSpace(detail) != "" && (decision == "PASS" || decision == "FAIL") {
+				reason = strings.TrimSpace(detail)
+				if decision == "PASS" {
+					verdict = "passed"
+				}
+			}
+			break
+		}
+		switch {
+		case timedOut:
+			verdict, reason = "failed", fmt.Sprintf("review timed out after %s", flags.Timeout)
+		case exceeded:
+			verdict, reason = "failed", "review stdout exceeded 1 MiB"
+		case runErr != nil:
+			verdict, reason = "failed", fmt.Sprintf("review failed: %v", runErr)
+		}
+		if len(out) > 0 && len(diagnostics) > 0 && out[len(out)-1] != '\n' {
+			out = append(out, '\n')
+		}
+		state, err = execstate.RecordObservedReview(root, args[1], args[2], args[3], verdict, attemptID, &reviewer, append(out, diagnostics...), input.SourceDigest, command)
+		if err != nil {
+			return 1, err
+		}
+		code, err := printJSON(stdout, state)
+		if verdict != "passed" {
+			fmt.Fprintln(stderr, reason)
+			code = 1
+		}
+		return code, err
+
 	case "record-review":
 		if len(args) != 5 {
 			return 1, fmt.Errorf("Usage: mint exec record-review <slug> <spec-id> <lens> <passed|failed> --attempt <id> --executor <name> --vendor <name> --model <name> --locality <local|remote> --execution-ref <ref>")
@@ -71,6 +147,7 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 		if err != nil {
 			return 1, err
 		}
+		fmt.Fprintln(stderr, "Review recorded as declared; it will not satisfy a required review lens.")
 		return printJSON(stdout, state)
 
 	case "set-status":
@@ -172,6 +249,6 @@ func printJSON(stdout io.Writer, value any) (int, error) {
 }
 
 func usage(stdout io.Writer) (int, error) {
-	fmt.Fprintln(stdout, "Usage: mint exec init|record-gate|record-review|set-status|show ...")
+	fmt.Fprintln(stdout, "Usage: mint exec init|record-gate|run-review|record-review|set-status|show ...")
 	return 1, nil
 }

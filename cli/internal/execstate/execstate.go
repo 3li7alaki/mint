@@ -3,6 +3,7 @@ package execstate
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -47,8 +48,12 @@ type Provenance struct {
 type Maker = Provenance
 
 type Review struct {
-	Verdict    string     `json:"verdict"`
-	Provenance Provenance `json:"provenance"`
+	Verdict       string     `json:"verdict"`
+	Provenance    Provenance `json:"provenance"`
+	Observed      bool       `json:"observed"`
+	OutputDigest  string     `json:"outputDigest,omitempty"`
+	CommandDigest string     `json:"commandDigest,omitempty"`
+	SourceDigest  string     `json:"sourceDigest,omitempty"`
 }
 
 var (
@@ -161,6 +166,22 @@ func RecordGate(root, slug, specID, gate, result, attemptID string) (*State, err
 }
 
 func RecordReview(root, slug, specID, key, verdict, attemptID string, reviewer *Provenance) (*State, error) {
+	return recordReview(root, slug, specID, key, verdict, attemptID, reviewer, nil, "", "")
+}
+
+func RecordObservedReview(root, slug, specID, key, verdict, attemptID string, reviewer *Provenance, output []byte, sourceDigest, command string) (*State, error) {
+	if !IsLiteralSegment(key) || sourceDigest == "" {
+		return nil, fmt.Errorf("observed review requires a literal lens and source digest")
+	}
+	return recordReview(root, slug, specID, key, verdict, attemptID, reviewer, output, sourceDigest, command)
+}
+
+// Gate verification replaces its logs; review evidence must survive later gate runs.
+func ReviewLogPath(root, slug, specID, attemptID, lens string) string {
+	return filepath.Join(strings.TrimSuffix(Path(root, slug, specID, attemptID), ".json")+".review-logs", "review-"+lens+".log")
+}
+
+func recordReview(root, slug, specID, key, verdict, attemptID string, reviewer *Provenance, output []byte, sourceDigest, command string) (*State, error) {
 	if strings.TrimSpace(key) == "" {
 		return nil, fmt.Errorf("review key is required")
 	}
@@ -175,7 +196,19 @@ func RecordReview(root, slug, specID, key, verdict, attemptID string, reviewer *
 		return nil, fmt.Errorf("invalid review provenance: %w", err)
 	}
 	return mutate(root, slug, specID, attemptID, func(state *State) error {
-		state.Reviews[key] = Review{Verdict: verdict, Provenance: resolved}
+		review := Review{Verdict: verdict, Provenance: resolved, Observed: sourceDigest != "", SourceDigest: sourceDigest}
+		if review.Observed {
+			path := ReviewLogPath(root, slug, specID, attemptID, key)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(path, output, 0o600); err != nil {
+				return err
+			}
+			review.OutputDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(output))
+			review.CommandDigest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(command)))
+		}
+		state.Reviews[key] = review
 		return nil
 	})
 }

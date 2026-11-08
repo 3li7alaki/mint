@@ -43,6 +43,7 @@ type NewResult struct {
 	SpecPath      string `json:"specPath"`
 	Slug          string `json:"slug"`
 	ID            string `json:"id"`
+	Target        string `json:"target,omitempty"`
 }
 
 func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int, error) {
@@ -155,7 +156,7 @@ func New(root, title string, flags Flags) (NewResult, error) {
 	if err := statehome.Write(specPath, []byte(scaffolded)); err != nil {
 		return NewResult{}, err
 	}
-	return NewResult{SchemaVersion: 1, SpecPath: specPath, Slug: slug, ID: id}, nil
+	return NewResult{SchemaVersion: 1, SpecPath: specPath, Slug: slug, ID: id, Target: flags.Target}, nil
 }
 
 func applyParent(xml string, flags Flags) string {

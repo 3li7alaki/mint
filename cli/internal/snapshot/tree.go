@@ -50,18 +50,42 @@ func CaptureTree(root string) (string, error) {
 	return strings.TrimSpace(tree), nil
 }
 
-// DefaultTarget records a branch name so later attempts follow target advances.
+// DefaultTarget records the branch with the closest shared fork point.
 func DefaultTarget(root string) string {
+	branches := []string{"main", "master"}
 	if ref, err := git(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
 		ref = strings.TrimPrefix(strings.TrimSpace(ref), "refs/remotes/")
-		if _, err := resolveTarget(root, ref); err == nil {
-			return ref
-		}
+		branches = append([]string{ref}, branches...)
 	}
-	for _, branch := range []string{"main", "master"} {
-		if _, err := resolveTarget(root, branch); err == nil {
+	type candidate struct{ branch, base string }
+	var candidates []candidate
+	head, headErr := git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	for _, branch := range branches {
+		tip, err := resolveTarget(root, branch)
+		if err != nil {
+			continue
+		}
+		if headErr != nil {
 			return branch
 		}
+		base, _ := git(root, "merge-base", strings.TrimSpace(head), strings.TrimSpace(tip))
+		candidates = append(candidates, candidate{branch, strings.TrimSpace(base)})
+	}
+	// Ancestry, not commit dates, determines whether one fork point contains all others.
+	for _, choice := range candidates {
+		dominates := true
+		for _, other := range candidates {
+			if _, err := git(root, "merge-base", "--is-ancestor", other.base, choice.base); err != nil {
+				dominates = false
+				break
+			}
+		}
+		if dominates {
+			return choice.branch
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0].branch
 	}
 	return ""
 }

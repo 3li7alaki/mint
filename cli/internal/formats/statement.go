@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Patterns mirror formats/schemas/receipt-v1.schema.json.
+// Patterns mirror formats/schemas/receipt-v0.schema.json.
 var (
 	closureHex     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	gitObjectID    = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -74,7 +74,7 @@ func ValidateStatement(data []byte) []Problem {
 	})
 	return validate(data, object("_type subject predicateType predicate", map[string]check{
 		"_type":         choice("r1", "https://in-toto.io/Statement/v1"),
-		"predicateType": choice("r1", "https://github.com/3li7alaki/mint/receipt/v1"),
+		"predicateType": choice("r1", "https://github.com/3li7alaki/mint/receipt/v0"),
 		"subject": func(out *[]Problem, value any, path string) {
 			subject(out, value, path)
 			if a, ok := value.([]any); ok && len(a) > 1 {

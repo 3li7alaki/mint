@@ -7,7 +7,7 @@ import (
 )
 
 func TestStatementVerdict(t *testing.T) {
-	base := fixture(t, "receipt-v1")
+	base := fixture(t, "receipt-v0")
 	empty := change(t, change(t, base, "/predicate/gates", []any{}, false), "/predicate/reviews", []any{}, false)
 	for _, tc := range []struct {
 		name string
@@ -49,7 +49,7 @@ func TestStatementVerdict(t *testing.T) {
 }
 
 func TestStatementFields(t *testing.T) {
-	base := fixture(t, "receipt-v1")
+	base := fixture(t, "receipt-v0")
 	for _, tc := range []struct {
 		path, rule string
 		value      any
@@ -125,7 +125,7 @@ func TestStatementMeasurements(t *testing.T) {
 			{"1.5", false}, {"1e-1", false}, {"100.00e-2", true},
 		} {
 			t.Run(path+"/"+tc.literal, func(t *testing.T) {
-				problems := ValidateStatement(change(t, fixture(t, "receipt-v1"), path, json.Number(tc.literal), false))
+				problems := ValidateStatement(change(t, fixture(t, "receipt-v0"), path, json.Number(tc.literal), false))
 				valid := tc.valid || (strings.HasSuffix(path, "/humanMinutes") && !strings.HasPrefix(tc.literal, "-"))
 				if valid {
 					if len(problems) != 0 {
@@ -137,7 +137,7 @@ func TestStatementMeasurements(t *testing.T) {
 			})
 		}
 		for _, value := range []any{nil, "0", true} {
-			problems := ValidateStatement(change(t, fixture(t, "receipt-v1"), path, value, false))
+			problems := ValidateStatement(change(t, fixture(t, "receipt-v0"), path, value, false))
 			if value == nil && strings.HasSuffix(path, "/humanMinutes") {
 				if len(problems) != 0 {
 					t.Fatalf("nullable measurement: %+v", problems)

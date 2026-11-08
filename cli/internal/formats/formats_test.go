@@ -12,10 +12,10 @@ import (
 const fixtureRoot = "../../../formats/fixtures"
 
 var validators = map[string]func([]byte) []Problem{
-	"unit-manifest-v1": ValidateManifest,
-	"claim-v1":         ValidateClaim,
-	"dsse-envelope-v1": ValidateEnvelope,
-	"receipt-v1":       ValidateStatement,
+	"unit-manifest-v0": ValidateManifest,
+	"claim-v0":         ValidateClaim,
+	"dsse-envelope-v0": ValidateEnvelope,
+	"receipt-v0":       ValidateStatement,
 }
 
 func TestFixtures(t *testing.T) {
@@ -70,10 +70,10 @@ func TestFixtures(t *testing.T) {
 func fixture(t *testing.T, format string) []byte {
 	t.Helper()
 	name := map[string]string{
-		"unit-manifest-v1": "unit-manifest-v1--judged-full.json",
-		"claim-v1":         "claim-v1--qualified-subject.json",
-		"dsse-envelope-v1": "dsse-envelope-v1--multiple-signatures.json",
-		"receipt-v1":       "receipt-v1--passed-full.json",
+		"unit-manifest-v0": "unit-manifest-v0--judged-full.json",
+		"claim-v0":         "claim-v0--qualified-subject.json",
+		"dsse-envelope-v0": "dsse-envelope-v0--multiple-signatures.json",
+		"receipt-v0":       "receipt-v0--passed-full.json",
 	}[format]
 	data, err := os.ReadFile(filepath.Join(fixtureRoot, "valid", name))
 	if err != nil {
@@ -96,9 +96,9 @@ func TestStrictDecode(t *testing.T) {
 	for format, validate := range validators {
 		base := string(fixture(t, format))
 		field, escaped := "kind", `k\u0069nd`
-		if format == "dsse-envelope-v1" {
+		if format == "dsse-envelope-v0" {
 			field, escaped = "payloadType", `payl\u006fadType`
-		} else if format == "receipt-v1" {
+		} else if format == "receipt-v0" {
 			field, escaped = "_type", `_t\u0079pe`
 		}
 		for _, tc := range []struct{ name, data, path string }{
@@ -119,10 +119,10 @@ func TestStrictDecode(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ format, field, path string }{
-		{"unit-manifest-v1", "path", "/acceptance/0/fit/reference/path"},
-		{"claim-v1", "agent", "/holder/agent"},
-		{"dsse-envelope-v1", "sig", "/signatures/0/sig"},
-		{"receipt-v1", "executor", "/predicate/reviews/0/reviewer/executor"},
+		{"unit-manifest-v0", "path", "/acceptance/0/fit/reference/path"},
+		{"claim-v0", "agent", "/holder/agent"},
+		{"dsse-envelope-v0", "sig", "/signatures/0/sig"},
+		{"receipt-v0", "executor", "/predicate/reviews/0/reviewer/executor"},
 	} {
 		t.Run(tc.format+"/nested-duplicate", func(t *testing.T) {
 			data := strings.Replace(string(fixture(t, tc.format)), `"`+tc.field+`":`, `"`+tc.field+`":"ignored","`+tc.field+`":`, 1)
@@ -135,8 +135,8 @@ func TestInputLimits(t *testing.T) {
 	for format, validate := range validators {
 		base := string(fixture(t, format))
 		path := map[string]string{
-			"unit-manifest-v1": "/goal", "claim-v1": "/id", "dsse-envelope-v1": "/signatures/0/keyid",
-			"receipt-v1": "/predicate/maker/executor",
+			"unit-manifest-v0": "/goal", "claim-v0": "/id", "dsse-envelope-v0": "/signatures/0/keyid",
+			"receipt-v0": "/predicate/maker/executor",
 		}[format]
 		withString := string(change(t, []byte(base), path, "invalid-utf8", false))
 		for _, tc := range []struct {
@@ -163,21 +163,23 @@ func TestInputLimits(t *testing.T) {
 }
 
 func TestNumberLimits(t *testing.T) {
-	for _, tc := range []struct{ format, path, rule string }{
-		{"unit-manifest-v1", "/schemaVersion", "r6"},
-		{"unit-manifest-v1", "/contractVersion", "r7"},
-		{"claim-v1", "/schemaVersion", "r2"},
-		{"claim-v1", "/fencingToken", "r5"},
-		{"receipt-v1", "/predicate/gates/0/durationMs", "r3"},
-		{"receipt-v1", "/predicate/signals/humanMinutes", "r3"},
-		{"receipt-v1", "/predicate/signals/gateBounces", "r3"},
-		{"receipt-v1", "/predicate/signals/gateCacheHits", "r3"},
-		{"receipt-v1", "/predicate/signals/interpreterDisagreements", "r3"},
+	// digit is the constant's valid value (0 for schemaVersion and contractVersion in v0, 1 for the rest),
+	// so each over-long literal is rejected by length rather than by value.
+	for _, tc := range []struct{ format, path, rule, digit string }{
+		{"unit-manifest-v0", "/schemaVersion", "r6", "0"},
+		{"unit-manifest-v0", "/contractVersion", "r7", "0"},
+		{"claim-v0", "/schemaVersion", "r2", "0"},
+		{"claim-v0", "/fencingToken", "r5", "1"},
+		{"receipt-v0", "/predicate/gates/0/durationMs", "r3", "1"},
+		{"receipt-v0", "/predicate/signals/humanMinutes", "r3", "1"},
+		{"receipt-v0", "/predicate/signals/gateBounces", "r3", "1"},
+		{"receipt-v0", "/predicate/signals/gateCacheHits", "r3", "1"},
+		{"receipt-v0", "/predicate/signals/interpreterDisagreements", "r3", "1"},
 	} {
 		for _, literal := range []string{
-			"1." + strings.Repeat("0", 30),
-			"1." + strings.Repeat("0", 31),
-			"1e" + strings.Repeat("0", 31),
+			tc.digit + "." + strings.Repeat("0", 30),
+			tc.digit + "." + strings.Repeat("0", 31),
+			tc.digit + "e" + strings.Repeat("0", 31),
 		} {
 			t.Run(tc.format+tc.path+"/"+literal, func(t *testing.T) {
 				data := change(t, fixture(t, tc.format), tc.path, json.Number(literal), false)
@@ -237,10 +239,10 @@ func change(t *testing.T, data []byte, path string, value any, remove bool) []by
 
 func TestObjectBoundaries(t *testing.T) {
 	for format, paths := range map[string][]string{
-		"unit-manifest-v1": {"", "/acceptance/0", "/acceptance/0/fit", "/acceptance/0/fit/reference", "/requirements/0", "/gates/0"},
-		"claim-v1":         {"", "/holder"},
-		"dsse-envelope-v1": {"", "/signatures/0"},
-		"receipt-v1": {"", "/subject/0", "/subject/0/digest", "/predicate", "/predicate/unit",
+		"unit-manifest-v0": {"", "/acceptance/0", "/acceptance/0/fit", "/acceptance/0/fit/reference", "/requirements/0", "/gates/0"},
+		"claim-v0":         {"", "/holder"},
+		"dsse-envelope-v0": {"", "/signatures/0"},
+		"receipt-v0": {"", "/subject/0", "/subject/0/digest", "/predicate", "/predicate/unit",
 			"/predicate/attempt", "/predicate/prepare", "/predicate/requirements/0", "/predicate/gates/0",
 			"/predicate/reviews/0", "/predicate/reviews/0/reviewer", "/predicate/maker", "/predicate/checker",
 			"/predicate/floor", "/predicate/signals"},
@@ -254,11 +256,11 @@ func TestObjectBoundaries(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ format, path string }{
-		{"unit-manifest-v1", "/goal"}, {"unit-manifest-v1", "/gates"},
-		{"unit-manifest-v1", "/acceptance/0/fit/reference/path"}, {"claim-v1", "/holder/host"},
-		{"dsse-envelope-v1", "/payload"},
-		{"receipt-v1", "/predicate"}, {"receipt-v1", "/subject/0/digest/sha256"},
-		{"receipt-v1", "/predicate/signals/humanMinutes"}, {"receipt-v1", "/predicate/maker/executionRef"},
+		{"unit-manifest-v0", "/goal"}, {"unit-manifest-v0", "/gates"},
+		{"unit-manifest-v0", "/acceptance/0/fit/reference/path"}, {"claim-v0", "/holder/host"},
+		{"dsse-envelope-v0", "/payload"},
+		{"receipt-v0", "/predicate"}, {"receipt-v0", "/subject/0/digest/sha256"},
+		{"receipt-v0", "/predicate/signals/humanMinutes"}, {"receipt-v0", "/predicate/maker/executionRef"},
 	} {
 		t.Run(tc.format+tc.path+"/required", func(t *testing.T) {
 			wantProblem(t, validators[tc.format](change(t, fixture(t, tc.format), tc.path, nil, true)), "r1", tc.path)
@@ -267,8 +269,8 @@ func TestObjectBoundaries(t *testing.T) {
 }
 
 func TestAdditionalRules(t *testing.T) {
-	const manifest = "unit-manifest-v1"
-	const claim = "claim-v1"
+	const manifest = "unit-manifest-v0"
+	const claim = "claim-v0"
 	for _, tc := range []struct {
 		format, path, rule string
 		value              any
@@ -284,8 +286,11 @@ func TestAdditionalRules(t *testing.T) {
 		{manifest, "/prepare", "", ""}, {manifest, "/closure", "", []any{}},
 		{manifest, "/protected", "", []any{}}, {manifest, "/reviews", "", []any{}},
 		{manifest, "/requirements", "", []any{}}, {manifest, "/gates", "", []any{}},
-		{manifest, "/schemaVersion", "", json.Number("1.0")},
-		{manifest, "/contractVersion", "", json.Number("10e-1")},
+		{manifest, "/schemaVersion", "", json.Number("0.0")},
+		{manifest, "/contractVersion", "", json.Number("0e-1")},
+		{manifest, "/schemaVersion", "r6", json.Number("1")},
+		{manifest, "/schemaVersion", "r6", json.Number("-0")},
+		{manifest, "/contractVersion", "r7", json.Number("1")},
 		{manifest, "/prepare", "r1", nil}, {manifest, "/acceptance/0/fit/reference", "r1", nil},
 		{manifest, "/requirements", "r1", nil}, {manifest, "/scope", "r1", "src/**"},
 		{manifest, "/acceptance", "r1", []any{false}},
@@ -301,7 +306,8 @@ func TestAdditionalRules(t *testing.T) {
 		{claim, "/issuedAt", "r4", "2026-11-02T12:00:00+24:00"},
 		{claim, "/issuedAt", "r4", "2026-11-02T12:00:00+00:60"},
 		{claim, "/expiresAt", "", "2020-01-01T00:00:00Z"},
-		{claim, "/schemaVersion", "", json.Number("1e0")},
+		{claim, "/schemaVersion", "", json.Number("0e0")},
+		{claim, "/schemaVersion", "r2", json.Number("1")},
 		{claim, "/fencingToken", "", json.Number("9007199254740991")},
 		{claim, "/fencingToken", "r5", json.Number("9007199254740992")},
 		{claim, "/fencingToken", "r5", json.Number("9007199254740993")},

@@ -1,13 +1,15 @@
-# mint formats v1
+# mint formats v0
 
 These files define three wire contracts. Any tool can implement them without the mint binary.
 They do not change the CLI's current storage structs or serialization.
 
+> **Status: draft (v0).** These formats are designed for signed, portable receipts. The mint CLI does not emit them yet; today it writes its own unsigned receipts to its state directory. v0 may change incompatibly. v1 is cut, and frozen under the versioning rules below, when mint first emits a signed receipt.
+
 | Format | Purpose | Specification | Schema |
 | --- | --- | --- | --- |
-| Unit manifest | One atomic unit's goal, acceptance, scope, and evidence contract. | [unit-manifest-v1.md](unit-manifest-v1.md) | [unit-manifest-v1.schema.json](schemas/unit-manifest-v1.schema.json) |
-| Receipt | A signed completion claim about one input closure. | [receipt-v1.md](receipt-v1.md) | [receipt-v1.schema.json](schemas/receipt-v1.schema.json) and [dsse-envelope-v1.schema.json](schemas/dsse-envelope-v1.schema.json) |
-| Claim | A driver's time-limited claim and fencing token for one subject. | [claim-v1.md](claim-v1.md) | [claim-v1.schema.json](schemas/claim-v1.schema.json) |
+| Unit manifest | One atomic unit's goal, acceptance, scope, and evidence contract. | [unit-manifest-v0.md](unit-manifest-v0.md) | [unit-manifest-v0.schema.json](schemas/unit-manifest-v0.schema.json) |
+| Receipt | A signed completion claim about one input closure. | [receipt-v0.md](receipt-v0.md) | [receipt-v0.schema.json](schemas/receipt-v0.schema.json) and [dsse-envelope-v0.schema.json](schemas/dsse-envelope-v0.schema.json) |
+| Claim | A driver's time-limited claim and fencing token for one subject. | [claim-v0.md](claim-v0.md) | [claim-v0.schema.json](schemas/claim-v0.schema.json) |
 
 The receipt schema validates the decoded in-toto Statement, not the DSSE envelope.
 Envelope validation, payload validation, and signature verification are separate operations.
@@ -15,7 +17,10 @@ The format boundary follows [mint's principles](../docs/principles.md): drivers 
 
 ## Versioning
 
-Each format starts at revision 1.0. File names carry the major version.
+The v0 line is a draft and may break freely: any v0 field, constant, or file name can change incompatibly.
+The rules in this section apply from v1 on.
+
+Each format starts at revision 0.1. File names carry the major version.
 Adding an OPTIONAL field is a minor change. Record it in that format's changelog section.
 Keep the major file name and any `schemaVersion` constant unchanged for a minor change.
 The receipt document also records changes to its companion envelope schema.
@@ -65,8 +70,8 @@ Valid fixture paths remain `fixtures/valid/<schema>--<name>.json`.
 Invalid fixture paths are `fixtures/invalid/<schema>--r<N>-<what>.json`.
 `<schema>` is the schema file name without `.schema.json`; `<what>` is a short lowercase hyphenated slug.
 `N` names a numbered rule in that schema's validation-rule list.
-For example, `receipt-v1--r4-passed-without-done.json` tests Statement rule 4.
-The envelope schema uses "Envelope validation rules" in [receipt-v1.md](receipt-v1.md#envelope-validation-rules).
+For example, `receipt-v0--r4-passed-without-done.json` tests Statement rule 4.
+The envelope schema uses "Envelope validation rules" in [receipt-v0.md](receipt-v0.md#envelope-validation-rules).
 The receipt schema uses that document's "Statement validation rules"; the other schemas use their own documents' "Validation rules".
 
 Keep at most 15 invalid fixtures per schema and 50 invalid fixtures total.

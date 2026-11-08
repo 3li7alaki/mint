@@ -44,7 +44,7 @@ func ValidateEnvelope(data []byte) []Problem {
 // closureSHA256Hex is bare hex; contract and policy retain their sha256: prefixes.
 // Empty components and line feeds are rejected to keep the encoding unambiguous.
 func ReceiptID(repo, attemptID, closureSHA256Hex, contract, policy string) (string, error) {
-	components := []string{"mint-receipt-id-v1", repo, attemptID, closureSHA256Hex, contract, policy}
+	components := []string{"mint-receipt-id-v0", repo, attemptID, closureSHA256Hex, contract, policy}
 	for i, component := range components[1:] {
 		if component == "" || strings.Contains(component, "\n") {
 			return "", fmt.Errorf("receipt id input %d must be non-empty and contain no line feed", i+1)

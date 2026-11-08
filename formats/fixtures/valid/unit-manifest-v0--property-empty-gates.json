@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 0,
+  "kind": "mint.unit-manifest",
+  "id": "check-input",
+  "goal": "Reject malformed input.",
+  "acceptance": [
+    {
+      "id": "reject-empty",
+      "ears": "WHEN input is empty, THE system SHALL reject it.",
+      "fit": {
+        "kind": "property",
+        "criterion": "Every empty input is rejected."
+      }
+    }
+  ],
+  "scope": [
+    "src/input/**",
+    "tests/input/**"
+  ],
+  "gates": [],
+  "tier": "consequential",
+  "contractVersion": 0
+}

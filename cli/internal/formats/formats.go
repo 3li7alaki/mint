@@ -27,8 +27,8 @@ type Problem struct {
 	Msg  string
 }
 
-// Patterns mirror formats/schemas/unit-manifest-v1.schema.json ($defs and requirement.id).
-// The id pattern also mirrors formats/schemas/claim-v1.schema.json (subject).
+// Patterns mirror formats/schemas/unit-manifest-v0.schema.json ($defs and requirement.id).
+// The id pattern also mirrors formats/schemas/claim-v0.schema.json (subject).
 var (
 	slug      = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	id        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$`)
@@ -61,8 +61,8 @@ func ValidateManifest(data []byte) []Problem {
 		}
 	}
 	root := object("schemaVersion kind id goal acceptance scope gates tier contractVersion", map[string]check{
-		"schemaVersion": number("r6", true), "kind": choice("r8", "mint.unit-manifest"),
-		"contractVersion": number("r7", true), "id": pattern(id), "goal": nonempty("r3"),
+		"schemaVersion": constant("r6", 0), "kind": choice("r8", "mint.unit-manifest"),
+		"contractVersion": constant("r7", 0), "id": pattern(id), "goal": nonempty("r3"),
 		"acceptance": array("r3", 1, object("id ears fit", map[string]check{
 			"id": pattern(slug), "ears": nonempty("r3"), "fit": fitCheck,
 		})),
@@ -92,11 +92,11 @@ func ValidateManifest(data []byte) []Problem {
 // ValidateClaim validates the wire contract without evaluating expiry or fencing state.
 func ValidateClaim(data []byte) []Problem {
 	return validate(data, object("schemaVersion kind id subject holder scope issuedAt expiresAt fencingToken", map[string]check{
-		"schemaVersion": number("r2", true), "kind": choice("r2", "claim"), "id": nonempty("r3"),
+		"schemaVersion": constant("r2", 0), "kind": choice("r2", "claim"), "id": nonempty("r3"),
 		"subject": text("r3", "must be a slug or qualified id", id.MatchString),
 		"holder":  object("driver agent host", map[string]check{"driver": nonempty("r3"), "agent": nonempty("r3"), "host": nonempty("r3")}),
 		"scope":   array("r4", 1, nonempty("r3")), "issuedAt": dateTime("r4"), "expiresAt": dateTime("r4"),
-		"fencingToken": number("r5", false),
+		"fencingToken": number("r5"),
 	}))
 }
 
@@ -127,43 +127,75 @@ func choice(rule string, choices ...string) check {
 	return text(rule, "must be one of: "+strings.Join(choices, ", "), func(s string) bool { return slices.Contains(choices, s) })
 }
 
-func number(rule string, one bool) check {
+// numberLiteral returns the JSON number at value, or records why it cannot be checked.
+func numberLiteral(out *[]Problem, rule string, value any, path string) (json.Number, bool) {
+	n, ok := value.(json.Number)
+	if !ok {
+		problem(out, "r1", path, "must be a number")
+		return "", false
+	}
+	if len(n) > MaxNumberLen {
+		problem(out, rule, path, "number literal is too long")
+		return "", false
+	}
+	return n, true
+}
+
+// decimal splits a number into its digits (empty only for zero, and keeping a leading minus sign),
+// its significand, and its scale as a power of ten. Compare scales without float rounding or
+// expanding untrusted exponents: the exponent stays a big.Int.
+func decimal(n json.Number) (digits, significand string, scale *big.Int) {
+	mantissa, exponent, _ := strings.Cut(strings.ToLower(string(n)), "e")
+	if exponent == "" {
+		exponent = "0"
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits = strings.TrimLeft(whole+fraction, "0")
+	significand = strings.TrimRight(digits, "0")
+	scale, _ = new(big.Int).SetString(exponent, 10)
+	scale.Add(scale, big.NewInt(int64(len(digits)-len(significand)-len(fraction))))
+	return digits, significand, scale
+}
+
+// constant accepts exactly the integer want, 0 for v0 and 1 from the v1 cut, in any JSON spelling
+// such as 1.0 or 10e-1. Zero has no significant digits, so it matches on empty digits alone.
+func constant(rule string, want int) check {
 	return func(out *[]Problem, value any, path string) {
-		n, ok := value.(json.Number)
+		n, ok := numberLiteral(out, rule, value, path)
 		if !ok {
-			problem(out, "r1", path, "must be a number")
 			return
 		}
-		if len(n) > MaxNumberLen {
-			problem(out, rule, path, "number literal is too long")
+		digits, significand, scale := decimal(n)
+		var matches bool
+		if want == 0 {
+			matches = digits == ""
+		} else {
+			matches = significand == "1" && scale.Sign() == 0
+		}
+		if !matches {
+			problem(out, rule, path, fmt.Sprintf("must equal %d", want))
+		}
+	}
+}
+
+// number accepts a fencing token: an integer from 1 to 1<<53 - 1, in any JSON spelling.
+func number(rule string) check {
+	return func(out *[]Problem, value any, path string) {
+		n, ok := numberLiteral(out, rule, value, path)
+		if !ok {
 			return
 		}
-		// Compare decimal scales without float rounding or expanding untrusted exponents.
-		mantissa, exponent, _ := strings.Cut(strings.ToLower(string(n)), "e")
-		if exponent == "" {
-			exponent = "0"
-		}
-		whole, fraction, _ := strings.Cut(mantissa, ".")
-		digits := strings.TrimLeft(whole+fraction, "0")
-		significand := strings.TrimRight(digits, "0")
-		scale, _ := new(big.Int).SetString(exponent, 10)
-		scale.Add(scale, big.NewInt(int64(len(digits)-len(significand)-len(fraction))))
-		if digits == "" || strings.HasPrefix(digits, "-") || scale.Sign() < 0 || (one && (significand != "1" || scale.Sign() != 0)) {
-			msg := "must be an integer greater than or equal to 1"
-			if one {
-				msg = "must equal 1"
-			}
-			problem(out, rule, path, msg)
+		digits, significand, scale := decimal(n)
+		if digits == "" || strings.HasPrefix(digits, "-") || scale.Sign() < 0 {
+			problem(out, rule, path, "must be an integer greater than or equal to 1")
 			return
 		}
-		if !one {
-			// Fencing tokens must be exactly representable by every JSON consumer.
-			const max = "9007199254740991" // 1<<53 - 1
-			padding := len(max) - len(significand)
-			cmp := scale.Cmp(big.NewInt(int64(padding)))
-			if cmp > 0 || (cmp == 0 && significand+strings.Repeat("0", padding) > max) {
-				problem(out, rule, path, "must not exceed "+max)
-			}
+		// Fencing tokens must be exactly representable by every JSON consumer.
+		const max = "9007199254740991" // 1<<53 - 1
+		padding := len(max) - len(significand)
+		cmp := scale.Cmp(big.NewInt(int64(padding)))
+		if cmp > 0 || (cmp == 0 && significand+strings.Repeat("0", padding) > max) {
+			problem(out, rule, path, "must not exceed "+max)
 		}
 	}
 }

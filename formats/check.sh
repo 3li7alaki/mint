@@ -31,9 +31,9 @@ for schemafile in formats/schemas/*.schema.json; do
     doc=formats/$schema.md
     heading='## Validation rules'
     case "$schema" in
-        receipt-v1) heading='## Statement validation rules' ;;
-        dsse-envelope-v1)
-            doc=formats/receipt-v1.md
+        receipt-v0) heading='## Statement validation rules' ;;
+        dsse-envelope-v0)
+            doc=formats/receipt-v0.md
             heading='### Envelope validation rules'
             ;;
     esac

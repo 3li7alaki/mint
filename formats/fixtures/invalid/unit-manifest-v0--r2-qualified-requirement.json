@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 0,
+  "kind": "mint.unit-manifest",
+  "id": "formats/check-input",
+  "goal": "Reject malformed input.",
+  "acceptance": [
+    {
+      "id": "reject-empty",
+      "ears": "WHEN input is empty, THE system SHALL reject it.",
+      "fit": {
+        "kind": "judged",
+        "criterion": "The rejection explains which input is empty.",
+        "reference": {
+          "path": "tests/fixtures/rejection.txt",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "id": "unqualified",
+      "fingerprint": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ],
+  "scope": [
+    "src/input/**",
+    "tests/input/**"
+  ],
+  "closure": [
+    "shared/**",
+    "gates/**"
+  ],
+  "protected": [
+    "policy/**"
+  ],
+  "prepare": "sh gates/prepare.sh",
+  "gates": [
+    {
+      "name": "input-tests",
+      "command": "sh gates/input-tests.sh"
+    }
+  ],
+  "reviews": [
+    "adversarial"
+  ],
+  "tier": "normal",
+  "contractVersion": 0
+}

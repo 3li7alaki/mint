@@ -7,7 +7,7 @@ import (
 )
 
 func TestEnvelopeBase64(t *testing.T) {
-	base := fixture(t, "dsse-envelope-v1")
+	base := fixture(t, "dsse-envelope-v0")
 	for _, field := range []struct{ path, rule string }{
 		{"/payload", "r3"}, {"/signatures/0/sig", "r5"},
 	} {
@@ -49,7 +49,7 @@ func TestEnvelopeBase64(t *testing.T) {
 }
 
 func TestEnvelopeFields(t *testing.T) {
-	base := fixture(t, "dsse-envelope-v1")
+	base := fixture(t, "dsse-envelope-v0")
 	for _, tc := range []struct {
 		name, path, rule string
 		value            any
@@ -91,7 +91,7 @@ func TestReceiptID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "sha256:6fe8c65c8bfc88b609ccf4470c97833a3971330fbdb1a43f9c3bc2fde7d3092e"
+	const want = "sha256:ddae98d1e44ed9bf55089b9cd8f573c5433b56356e6c37bb8c678716915ed7e3"
 	if got != want {
 		t.Fatalf("ReceiptID worked example: got %q, want %q", got, want)
 	}

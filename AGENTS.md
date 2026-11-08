@@ -3,25 +3,204 @@
 > Drivers organize and execute work. mint records why an atomic unit is allowed to be called done.
 
 mint is driver-, agent-, and user-agnostic. A human shell, CI job, SlayZone card, or any other
-driver uses the same commands and clears the same floor. mint never launches agents, manages
-tickets, owns terminals, or creates and removes Git worktrees.
+driver uses the same commands and clears the same floor. mint never launches makers, manages
+tickets, owns terminals, or creates and removes your Git worktrees. Besides git itself and its
+own temporary replay worktrees, the only processes it starts are the gates and `<prepare>`
+command a unit declares and the checkers and reviewers a driver hands it.
+[docs/examples.sh](docs/examples.sh) runs this flow against the current build, including its
+failure cases, and fails if any of it stops behaving as written here.
 
-## One unit, one claim
+## The flow
 
-A unit contains one goal, an explicit `can-modify` scope, observable EARS acceptance criteria,
-and its declared gates and review lenses. Create it through the CLI:
+1. Define the unit with `mint spec new`.
+2. Start an attempt with honest provenance: `mint exec init`.
+3. Work only inside scope.
+4. Run the declared gates: `mint verify`.
+5. Get independent review: a checker mint launches, or `mint exec run-review`.
+6. Run `mint done` and treat only its receipt as proof.
+7. Use `mint status --json` to inspect units, attempts, missing evidence, receipts and freshness.
+
+If work spawns a separate future task, give it to the external driver. `mint note` is only for
+unit and floor reasoning; mint has no backlog, handoff, session, project, or retry loop.
+
+## 1. One unit, one claim
+
+A unit holds one goal, an explicit `can-modify` scope, observable EARS acceptance criteria, its
+declared gates and review lenses, and the target branch its diff is measured against.
 
 ```bash
 mint spec new "harden token validation" --slug harden-token \
   --goal "Reject empty tokens" --scope "src/auth/**,tests/auth/**" \
   --acceptance "WHEN an empty token is supplied, THE system SHALL reject it" \
-  --gate "tests: go test ./..." --reviews "security,adversarial"
+  --gate "tests: go test ./..." --reviews "security,adversarial" --target main
 ```
 
-The JSON response contains the unit ID and absolute spec path. Specs are operational state,
-not repository files.
+The JSON response holds the unit ID and the absolute spec path. Specs are operational state, not
+repository files. `mint spec set <spec-path>` can change the goal, scope, acceptance, target,
+protected paths, prepare, steps and commit; gates and reviews are fixed at creation. Each attempt
+is graded against the spec it started with: `exec init` records a digest of the spec, `done`,
+`verify` and `run-review` refuse a spec that changed since then however it was changed, and
+`spec set` refuses while any attempt of the unit is running. An edit made after every attempt has
+ended applies only to attempts started afterwards. Attempts started by a mint that predates spec
+digests carry none and are not checked. Prefer a new unit when the claim itself
+changes, so each receipt keeps describing one claim.
 
-## State and worktrees
+`--target` names the branch the lane will merge into. Without it, `spec new` records the branch
+`origin/HEAD` points to, else `main`, else `master`, and when none resolves (for example outside a
+repository) it records nothing and `init` resolves the same default later. Short names resolve as
+branches (`refs/heads/`, then `refs/remotes/`), so a tag with the same name cannot steer it. When
+your local branch is ahead of its remote, pass `--target` explicitly; otherwise the remote is
+chosen and every unpushed commit counts as part of the lane.
+
+Optional top-level blocks:
+
+- `<protected>` adds paths whose edits the anti-gaming clause flags even inside scope. Defaults
+  always protect CI and hook configuration: `.github/workflows`, `.gitlab-ci.yml`, `.husky`,
+  `.pre-commit-config.yaml`, `lefthook.yml`, `.claude/settings.json`,
+  `.claude/settings.local.json`, `.claude/hooks` and `.codex`.
+- `<prepare>` is a shell command run in the replay worktree before gates, with
+  `MINT_SOURCE_ROOT` pointing at the live worktree (for example `cp "$MINT_SOURCE_ROOT/.env" .`).
+- `<risk>safety</risk>` declares the safety tier outright.
+
+Set protected paths and prepare with `--protected` and `--prepare` on `spec new` or `spec set`.
+
+## 2. Attempts and the baseline
+
+An attempt is one bounded effort against a unit:
+
+```bash
+mint exec init harden-token 001 --attempt maker-1 \
+  --executor codex --vendor openai --model gpt-6.1-sol \
+  --locality local --execution-ref driver-run-42
+```
+
+The baseline is the merge-base of `HEAD` with the spec's target, the same anchor a pull request
+diff uses. Lane work committed before `init` and uncommitted work are both inside the diff. One
+exception: a changed file outside this unit's scope but inside the scope of another unit in the
+same worktree, whose attempt is running or ended after this one started, is set aside as that
+sibling lane's work instead of failing this lane's scope check. A
+repository with no commits yet uses the empty tree. After rebasing the lane onto a newer target,
+run `exec init` again for the same spec: the new attempt captures the new merge-base. If a unit
+has several attempts, commands require `--attempt`; mint never guesses which effort gets evidence.
+
+`executor`, `vendor`, `model`, `locality` and `executionRef` are opaque attributable claims. A
+driver may add `--observed-by` and `--attestation`; mint stores them but owns no executor
+registry, adapter, or process lifecycle. Typed provenance is declared evidence, not
+authenticated identity.
+
+Attempt evidence is immutable once the attempt reaches a terminal outcome, and repeating a
+terminal status with a different `--commit` is refused. Read-modify-write updates are serialized
+by a per-attempt lock.
+
+## 3. Gates
+
+```bash
+mint verify harden-token 001 --attempt maker-1
+```
+
+mint runs only the declared gates and never guesses stack commands. When the attempt has a
+baseline, gates run in a clean replay worktree built from the candidate tree:
+
+- Protected paths are restored to their baseline content, and after checkout mint hashes every
+  protected regular file on disk (symlinks and submodules are skipped) and fails unless it
+  matches the graded tree byte for byte. A repository that applies smudge filters, `ident`,
+  `working-tree-encoding` or line-ending conversion that changes the bytes of
+  protected files therefore fails replay.
+- Ignored files are absent; use `<prepare>` for dependencies and local environment files.
+- Every git call that reads objects or history (baselines, merge-bases, trees, diffs, replay)
+  ignores replace objects, grafts, commit-graph files and shallow files; only the calls that
+  locate the repository and worktree run without that lockdown. A shallow clone therefore fails
+  closed when mint walks past its depth.
+- A unit that declares gates gets them even when the change is documentation only.
+- If the source changes while gates run, `done` and `run-review` refuse to grade it; rerun once
+  the worktree is quiet. A standalone `mint verify` does not make that comparison.
+
+Gate and prepare output is saved in full under `<state>/attempts/<slug>/<spec>/<attempt>.logs/`,
+and `mint verify` prints the tail of each gate that did not pass. A gate is inconclusive if
+prepare failed, its command could not start, it exited 126 or 127, or a signal killed it
+directly (a child that exits 137 is still a failure).
+Inconclusive never counts as a pass. One verify runs per attempt at a time.
+
+## 4. Reviews
+
+A required lens counts only when mint saw the review happen. There are two ways:
+
+- A checker mint launches with `mint done --checker` (section 5) attests the lens with an
+  `ATTEST <lens>: <reason>` line.
+- `mint exec run-review` runs the reviewer itself:
+
+```bash
+mint exec run-review harden-token 001 security --attempt maker-1 \
+  --executor opencode --vendor zai --model glm-5.2 --locality remote \
+  --execution-ref reviewer-run-9 -- review-command --args
+```
+
+The reviewer gets the same JSON on stdin as a checker. Its first non-empty stdout line must be
+`PASS: <reason>` or `FAIL: <reason>`; anything else, a non-zero exit, a timeout (`--timeout`,
+default `15m`) or more than 1 MiB on stdout records a failed review. mint stores stdout and stderr
+(each kept up to 1 MiB; longer stderr is truncated, not failed) as `review-<lens>.log` and records
+digests of that log, of the command, and of the source the review saw. A review of a source that
+has since changed does not count.
+
+`mint exec record-review` still exists for bookkeeping, but it records the review as declared and
+it never satisfies a required lens. `mint review --<lens>` prints a lens prompt and launches
+nothing.
+
+**Independence.** Normal work may be checked by the same vendor only from a distinct execution
+reference; a different executor under the same vendor does not establish it. Safety reviews and
+safety-tier acceptance need a different vendor from the maker. The safety tier is declared by
+`<risk>safety</risk>` (absolute), or inferred by the floor from the diff. The safety review
+lenses are `security`, `trust-boundary`, `accessibility`, `data-loss` and `safety`. A box with one
+vendor is not locked out: a checker mint launched may print `ATTEST vendorDiversity: <reason>`,
+which waives the different-vendor rule for an inferred safety tier and for those safety review
+lenses, drops them to normal independence rather than none, and makes the receipt record
+`vendorDiverse: false`. The waiver never covers a declared `<risk>safety</risk>` tier.
+
+## 5. Done
+
+Prefer a checker mint launches:
+
+```bash
+mint done harden-token 001 --attempt maker-1 \
+  --checker 'review-script --strict' \
+  --checker-executor claude-code --checker-vendor anthropic --checker-model opus-5.5 \
+  --checker-locality local --checker-execution-ref acceptance-run-10
+```
+
+mint runs the gates, then the checker, with the spec, changed files, patch and gate results as
+JSON on stdin. The checker's first non-empty stdout line must be `ALLOW: <reason>` or
+`BLOCK: <reason>`. Later lines may attest, one per line with the reason on that line:
+
+```text
+ATTEST adversarial: tried empty, oversized and malformed tokens
+ATTEST safety: checked the bypass and leakage paths
+ATTEST tampering: confirmed no existing assertion was weakened
+```
+
+Any lens name except `vendorDiversity` counts toward the matching required review;
+`vendorDiversity` is only the waiver described in section 4. The adversarial, safety and tampering
+attestations also meet the floor's own requirements when the diff falls into those tiers. Stderr
+is never parsed. A timeout (`--checker-timeout`, default `15m`), a crash or malformed output
+rejects completion. The checker's stdout and stderr, each kept up to 1 MiB, are saved as
+`checker.log` in the gate log directory; more than 1 MiB on stdout fails the check, and longer
+stderr is truncated. Checker provenance flags are required and validated before any gate runs.
+
+`--verdict <file>` remains for checkers mint cannot launch. Such a verdict is recorded as
+`declared` (or the source it names, other than `checker`), which is weaker evidence because
+anything with file access can write it. A verdict file whose source is `checker`, in any case or
+spacing, is refused, and a verdict file can never supply the vendor-diversity waiver.
+
+`done` evaluates the seven clauses, terminates the attempt, and writes an immutable receipt for
+that exact source digest. The receipt records the maker and checker provenance, the verdict
+source, `baseCommit` and `target`. `mint receipt verify <path>` reports whether it is still
+current. The source digest covers file paths relative to the worktree root and file contents, and
+does not depend on where the checkout lives.
+
+The seven clauses are fixed: verifiable completion; maker and checker independence; the safety
+carve-out; anti-gaming; scope; bounded terminal state; and floor-gated consequential action. Only
+`done-verified`, `budget-exhausted`, `stuck-escalated` and `external-stop` are terminal outcomes.
+
+## 6. State, refs and cleanup
 
 mint writes no `.mint` directory and never edits `.gitignore`. State lives at:
 
@@ -29,134 +208,30 @@ mint writes no `.mint` directory and never edits `.gitignore`. State lives at:
 $MINT_STATE_HOME/repos/<repo-id>/worktrees/<worktree-id>/{units,attempts,receipts,notes}
 ```
 
-Without `MINT_STATE_HOME`, the base is `$XDG_STATE_HOME/mint`, or
-`~/.local/state/mint`. Repository identity comes from the canonical common Git directory.
-Worktree identity comes from the canonical worktree root and worktree Git directory. Linked
-worktrees therefore aggregate under one repository while keeping all mutable evidence isolated.
-There is no repo-local compatibility reader or migration path.
+Without `MINT_STATE_HOME`, the base is `$XDG_STATE_HOME/mint`, or `~/.local/state/mint`.
+Repository identity comes from the canonical common Git directory, and worktree identity from the
+worktree root and its Git directory, so linked worktrees share a repository but keep their
+evidence apart.
 
 Each attempt pins its baseline under
-`refs/mint/baselines/<wt16>/<slug>/<specId>/<attemptId>/<rand>`, where `wt16` is the first
-16 hex characters of the worktree ID and `rand` is 16 random hex characters. mint deletes
-the local ref when the attempt ends. To verify on another machine, the driver must first
-publish the baseline refs:
+`refs/mint/baselines/<wt16>/<slug>/<specId>/<attemptId>/<rand>` and deletes the local ref when
+the attempt ends. To verify on another machine, the driver publishes them first:
 
 ```bash
 git push origin 'refs/mint/baselines/*:refs/mint/baselines/*'
 ```
 
-When the baseline object is missing, mint fetches the one recorded ref by name from `origin`.
-`mint clean` previews local leftovers and `mint clean --yes` prunes them. Remote copies belong
-to the driver, which can delete one with `git push origin --delete <ref>`. mint never deletes
-a remote ref.
+When a baseline object is missing, mint fetches that one ref by name from `origin`. `mint clean`
+previews leftover locks, baseline refs and incomplete receipt claims, and `mint clean --yes`
+removes them; it never removes the ref of an attempt whose lock is held, and never touches remote
+refs.
 
-## Attempts and provenance
+## 7. What the floor cannot stop
 
-An attempt is one bounded effort against a unit. Initialize it with generic provenance:
-
-```bash
-mint exec init harden-token 001 --attempt maker-1 \
-  --executor codex --vendor openai --model gpt-5 \
-  --locality remote --execution-ref driver-run-42
-```
-
-The baseline is the merge-base with the spec's target, so committed and uncommitted lane work are both reviewed.
-After rebasing onto a newer target, initialize a new attempt for the same spec to capture the new merge-base.
-
-`executor`, `vendor`, `model`, `locality`, and `executionRef` are opaque attributable claims.
-A driver may add `--observed-by` and `--attestation`; mint stores them but owns no executor
-registry, binary adapter, default executor, or process lifecycle. Typed provenance is declared
-evidence, not authenticated identity. `observedBy` and `attestation` improve attribution only to
-the strength of the supplying driver's trust boundary.
-
-Attempt evidence is immutable after a terminal outcome. All read-modify-write evidence updates
-are serialized by an attempt lock. If a unit has multiple attempts, commands require
-`--attempt`; mint never guesses which effort should receive evidence.
-
-## Verification and reviews
-
-Run only the gates declared in the unit:
-
-```bash
-mint verify harden-token 001 --attempt maker-1
-```
-
-mint never guesses stack commands.
-Declared gates and review lenses remain required for documentation-only changes.
-mint refuses to grade a source that changed while its gates ran.
-Replay restores protected files from the baseline; protected files requiring smudge filters or line-ending conversion fail replay.
-Run independent reviews:
-
-```bash
-mint exec run-review harden-token 001 security --attempt maker-1 \
-  --executor opencode --vendor zai --model glm-5.2 --locality remote \
-  --execution-ref reviewer-run-9 -- review-command
-```
-
-A required lens is satisfied by a review mint ran, or by the checker's attestation for that lens.
-A typed-in review is recorded as declared and never satisfies a required lens.
-
-Normal work may be checked by the same executor/vendor only from a distinct execution reference.
-A different executor under the same vendor does not establish independence. Safety reviews and
-safety-tier acceptance require a different vendor from the maker.
-
-Safety tier is either declared or inferred. A spec carrying `<risk>safety</risk>` declared it,
-and its vendor requirement is absolute. Everything else the floor classified by reading the
-diff, and a classifier can be wrong, so a box with one model vendor is not locked out of its
-own work: the checker may attest `vendorDiversityWaived` with a substantive
-`vendorDiversityReason` in the verdict. Waiving drops that unit to normal independence rather
-than removing it, so the maker still cannot accept its own execution, and the receipt records
-`vendorDiverse: false` for anyone reading the evidence later. The waiver is the checker's
-claim, never a maker flag, and it never covers a declared tier.
-Vendor-diversity waivers require a checker mint runs through --checker; --verdict files cannot supply a waiver.
-
-## Acceptance verdict and done
-
-An independent checker supplies a versioned JSON verdict:
-
-```json
-{
-  "schemaVersion": 1,
-  "accepted": true,
-  "executor": "opencode",
-  "vendor": "zai",
-  "model": "glm-5.2",
-  "locality": "remote",
-  "executionRef": "acceptance-run-10",
-  "adversarialReviewed": true,
-  "adversarialReason": "exercised malformed and boundary inputs",
-  "safetyReviewed": true,
-  "safetyReason": "checked authentication bypass and leakage paths"
-}
-```
-
-The adversarial and safety fields are required only when the floor classifies the diff into
-those tiers. `vendorDiversityWaived` plus `vendorDiversityReason` are optional, and read only
-on an inferred safety tier. Then run:
-
-```bash
-mint done harden-token 001 --attempt maker-1 --verdict /tmp/verdict.json --json
-```
-
-`done` runs the declared gates, evaluates all seven clauses, captures the source before and
-after evaluation, rejects a race, terminates the attempt, and writes an immutable receipt for
-that exact source digest. `mint receipt verify <path>` reports whether it is still current.
-The source digest covers file paths relative to the worktree root and file contents, and does not depend on where the checkout lives. Two checkouts give the same digest when their working files are byte-identical: the same untracked files, and the same line-ending, symlink and file-mode handling.
-
-The seven clauses remain fixed: verifiable completion; maker/checker independence; safety
-carve-out; anti-gaming; scope; bounded terminal state; and floor-gated consequential action.
-Only `done-verified`, `budget-exhausted`, `stuck-escalated`, and `external-stop` are hard terminal
-outcomes.
-
-## Operating rule
-
-1. Define or load the atomic unit.
-2. Initialize an explicit attempt with honest provenance.
-3. Work only inside scope.
-4. Run declared gates and required independent reviews.
-5. Attach an independent acceptance verdict.
-6. Run `mint done` and treat only its receipt as proof.
-7. Use `mint status --json` to inspect units, attempts, missing evidence, receipts, and freshness.
-
-If work spawns a separate future task, give it to the external driver. `mint note` is only for
-unit/floor reasoning; mint has no backlog, handoff, session, project, or retry-loop ownership.
+mint runs as the same user as the agents it checks. An agent that can write the repository's
+`.git` directory or mint's state directory can still forge evidence there. mint closes the known
+tricks (replace objects, grafts, forged commit-graph and shallow files, filters that rewrite
+protected files, tampered protected objects) but it cannot fence off the same user. That needs
+isolation: gates and checkers in a separate machine or VM against a read-only copy of the
+repository. It is planned and not built. Until then, treat a receipt as strong evidence against
+an honest mistake and a lazy shortcut, not against an agent set on forging one.

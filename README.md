@@ -41,7 +41,8 @@ $ mint spec new "expose service health" --slug health-check \
   "schemaVersion": 1,
   "specPath": ".../units/health-check/001/spec.xml",
   "slug": "health-check",
-  "id": "001"
+  "id": "001",
+  "target": "main"
 }
 ```
 
@@ -113,10 +114,10 @@ completion, maker and checker independence, the safety carve-out, anti-gaming,
 scope, bounded terminal state, and floor-gated consequential action.
 
 **What gets checked.** The diff runs from the merge-base of the lane with the
-spec's target branch. The target is recorded when the spec is created: `--target`,
-or by default the branch `origin/HEAD` points to, else `main`, else `master`. If
-your local branch is ahead of the remote, pass `--target main` so unpushed work
-is not counted as the lane's. After a rebase, start a new attempt; the spec stays.
+spec's target branch, recorded when the spec is created and printed by
+`spec new` (`--target`, or a default chosen from `origin/HEAD`'s branch, `main`
+and `master`; [AGENTS.md](AGENTS.md) gives the exact rule). Check the printed
+target. After a rebase, start a new attempt; the spec stays.
 Each attempt is graded against the exact spec it started with, and the spec cannot
 be edited while an attempt runs, so a lane cannot widen its own scope to pass.
 (Attempts begun by a mint older than this rule are not checked.)
@@ -135,10 +136,11 @@ required lens.
 
 **Independence** is structural. The checker must come from a different execution
 than the maker. Safety work, which the floor detects from the diff or a spec
-declares with `<risk>safety</risk>`, needs a different model vendor, and so do
-safety review lenses such as `security`. A box with one vendor can get past that
-only when a checker mint ran attests `vendorDiversity`, never on a declared
-safety tier, and the receipt then says `vendorDiverse: false`.
+declares with `<risk>safety</risk>`, needs a different model vendor, and so does
+any safety review lens a spec asks for, such as `security`. A box with one vendor
+can finish a safety tier the floor only inferred, when a checker mint ran attests
+`vendorDiversity`; the receipt then says `vendorDiverse: false`. That waiver never
+covers a declared tier or a declared safety lens.
 
 **Verdict files** (`--verdict`) still work for checkers mint cannot launch. They
 default to `declared`, cannot claim to be the checker, and cannot waive

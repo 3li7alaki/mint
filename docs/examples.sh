@@ -65,6 +65,7 @@ run mint spec new "expose service health" --slug health-check \
     --gate "tests: test -f src/app.go" --reviews adversarial
 expect_status 0
 expect '"slug": "health-check"'
+expect '"target": "main"'
 
 # 2. Lane work, part committed before the attempt starts, part uncommitted.
 printf 'package app\n\nfunc Health() string { return "healthy" }\n' >src/app.go

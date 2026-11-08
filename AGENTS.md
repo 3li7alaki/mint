@@ -45,12 +45,15 @@ ended applies only to attempts started afterwards. Attempts started by a mint th
 digests carry none and are not checked. Prefer a new unit when the claim itself
 changes, so each receipt keeps describing one claim.
 
-`--target` names the branch the lane will merge into. Without it, `spec new` records the branch
-`origin/HEAD` points to, else `main`, else `master`, and when none resolves (for example outside a
+`--target` names the branch the lane will merge into. Without it, `spec new` considers the branch
+`origin/HEAD` points to, `main` and `master`, and records the one the lane forked from most
+recently: the candidate whose merge-base with `HEAD` contains every other candidate's. Candidates are tried in that
+order, so on a tie the earlier one wins. If no candidate's fork point contains every other
+candidate's (diverged or unrelated histories), or the repository has no commits, the first
+candidate in that order wins. When none resolves (for example outside a
 repository) it records nothing and `init` resolves the same default later. Short names resolve as
-branches (`refs/heads/`, then `refs/remotes/`), so a tag with the same name cannot steer it. When
-your local branch is ahead of its remote, pass `--target` explicitly; otherwise the remote is
-chosen and every unpushed commit counts as part of the lane.
+branches (`refs/heads/`, then `refs/remotes/`), so a tag with the same name cannot steer it. The
+JSON from `spec new` includes the recorded `target`, so a surprising default is visible.
 
 Optional top-level blocks:
 
@@ -137,7 +140,8 @@ mint exec run-review harden-token 001 security --attempt maker-1 \
 
 The reviewer gets the same JSON on stdin as a checker. Its first non-empty stdout line must be
 `PASS: <reason>` or `FAIL: <reason>`; anything else, a non-zero exit, a timeout (`--timeout`,
-default `15m`) or more than 1 MiB on stdout records a failed review. mint stores stdout and stderr
+default `15m`, counted in wall-clock time including system sleep) or more than 1 MiB on stdout
+records a failed review. mint stores stdout and stderr
 (each kept up to 1 MiB; longer stderr is truncated, not failed) as `review-<lens>.log` and records
 digests of that log, of the command, and of the source the review saw. A review of a source that
 has since changed does not count.
@@ -150,11 +154,12 @@ nothing.
 reference; a different executor under the same vendor does not establish it. Safety reviews and
 safety-tier acceptance need a different vendor from the maker. The safety tier is declared by
 `<risk>safety</risk>` (absolute), or inferred by the floor from the diff. The safety review
-lenses are `security`, `trust-boundary`, `accessibility`, `data-loss` and `safety`. A box with one
-vendor is not locked out: a checker mint launched may print `ATTEST vendorDiversity: <reason>`,
-which waives the different-vendor rule for an inferred safety tier and for those safety review
-lenses, drops them to normal independence rather than none, and makes the receipt record
-`vendorDiverse: false`. The waiver never covers a declared `<risk>safety</risk>` tier.
+lenses are `security`, `trust-boundary`, `accessibility`, `data-loss` and `safety`; a spec that
+asks for one always needs a reviewer from a different vendor than the maker. A box with one
+vendor is not locked out of a safety tier the floor only inferred: a checker mint launched may
+print `ATTEST vendorDiversity: <reason>`, which drops that tier's acceptance to normal
+independence rather than none and makes the receipt record `vendorDiverse: false`. The waiver
+never covers a declared `<risk>safety</risk>` tier or a declared safety review lens.
 
 ## 5. Done
 
@@ -180,7 +185,8 @@ ATTEST tampering: confirmed no existing assertion was weakened
 Any lens name except `vendorDiversity` counts toward the matching required review;
 `vendorDiversity` is only the waiver described in section 4. The adversarial, safety and tampering
 attestations also meet the floor's own requirements when the diff falls into those tiers. Stderr
-is never parsed. A timeout (`--checker-timeout`, default `15m`), a crash or malformed output
+is never parsed. A timeout (`--checker-timeout`, default `15m`, counted in wall-clock time
+including system sleep), a crash or malformed output
 rejects completion. The checker's stdout and stderr, each kept up to 1 MiB, are saved as
 `checker.log` in the gate log directory; more than 1 MiB on stdout fails the check, and longer
 stderr is truncated. Checker provenance flags are required and validated before any gate runs.

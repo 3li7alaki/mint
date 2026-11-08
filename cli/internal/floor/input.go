@@ -44,6 +44,11 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 	if err != nil {
 		return Input{}, err
 	}
+	// Cover patch collection as well as gates with the same source check.
+	source, err := snapshot.Capture(root, base)
+	if err != nil {
+		return Input{}, err
+	}
 	state, _ := execstate.Read(root, opts.Slug, opts.SpecID, opts.AttemptID)
 	var changed []string
 	var patch, current, baselineRef string
@@ -81,6 +86,13 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 	}
 
 	gates := verify.Run(root, opts.Slug, opts.SpecID, opts.AttemptID, opts.SpecPath)
+	after, err := snapshot.Capture(root, base)
+	if err != nil {
+		return Input{}, err
+	}
+	if source.Digest != after.Digest {
+		return Input{}, fmt.Errorf("source changed while gates ran; rerun once the worktree is quiet")
+	}
 	if gates.Error != "" {
 		return Input{}, fmt.Errorf("verify: %s", gates.Error)
 	}
@@ -96,10 +108,6 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 	sort.Strings(inconclusive)
 	sort.Strings(failed)
 	verdict := ReadVerdict(opts.VerdictPath)
-	source, err := snapshot.Capture(root, base)
-	if err != nil {
-		return Input{}, err
-	}
 
 	input := Input{
 		Spec:         string(specBytes),

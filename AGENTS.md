@@ -81,7 +81,10 @@ Run only the gates declared in the unit:
 mint verify harden-token 001 --attempt maker-1
 ```
 
-mint never guesses stack commands. Run independent reviews:
+mint never guesses stack commands.
+Declared gates and review lenses remain required for documentation-only changes.
+mint refuses to grade a source that changed while its gates ran.
+Run independent reviews:
 
 ```bash
 mint exec run-review harden-token 001 security --attempt maker-1 \
@@ -104,6 +107,7 @@ own work: the checker may attest `vendorDiversityWaived` with a substantive
 than removing it, so the maker still cannot accept its own execution, and the receipt records
 `vendorDiverse: false` for anyone reading the evidence later. The waiver is the checker's
 claim, never a maker flag, and it never covers a declared tier.
+Vendor-diversity waivers require a checker mint runs through --checker; --verdict files cannot supply a waiver.
 
 ## Acceptance verdict and done
 

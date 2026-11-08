@@ -12,8 +12,6 @@ import (
 
 	"mint/internal/receipt"
 	"mint/internal/snapshot"
-	"mint/internal/statehome"
-	"mint/internal/unitstore"
 )
 
 func TestDoneCheckerAndReceiptRecordTreeStages(t *testing.T) {
@@ -29,18 +27,12 @@ func TestDoneCheckerAndReceiptRecordTreeStages(t *testing.T) {
 			inputPath := filepath.Join(dir, "checker.json")
 			t.Setenv("MINT_TREE_CHECKER_INPUT", inputPath)
 			t.Setenv("MINT_TREE_GATE", filepath.Join(dir, "gate-ran"))
-			root := checkerUnit(t, withPrepare, `grep -q 'X = `+wantGate+`' app.go && touch "$MINT_TREE_GATE"`)
-			if withPrepare {
-				path := unitstore.SpecPath(root, "unit", "001")
-				body, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
+			root := checkerUnit(t, withPrepare, `grep -q 'X = `+wantGate+`' app.go && touch "$MINT_TREE_GATE"`, func(spec string) string {
+				if withPrepare {
+					return strings.Replace(spec, "<gates>", `<prepare>printf 'package app\nvar X = 3\n' > app.go</prepare><gates>`, 1)
 				}
-				body = []byte(strings.Replace(string(body), "<gates>", `<prepare>printf 'package app\nvar X = 3\n' > app.go</prepare><gates>`, 1))
-				if err := statehome.Write(path, body); err != nil {
-					t.Fatal(err)
-				}
-			}
+				return spec
+			})
 			candidate, err := snapshot.CaptureTree(root)
 			if err != nil {
 				t.Fatal(err)

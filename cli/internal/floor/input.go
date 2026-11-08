@@ -44,12 +44,15 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 	if err != nil {
 		return Input{}, err
 	}
+	state, _ := execstate.Read(root, opts.Slug, opts.SpecID, opts.AttemptID)
+	if err := state.CheckSpec(specBytes); err != nil {
+		return Input{}, err
+	}
 	// Cover patch collection as well as gates with the same source check.
 	source, err := snapshot.Capture(root, base)
 	if err != nil {
 		return Input{}, err
 	}
-	state, _ := execstate.Read(root, opts.Slug, opts.SpecID, opts.AttemptID)
 	var changed []string
 	var patch, current, baselineRef string
 	if state != nil && state.BaselineRef != nil {
@@ -120,12 +123,13 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 		},
 		Verdict:         verdict,
 		TerminalState:   opts.TerminalState,
-		RequiredReviews: resolveRequiredReviews(opts.SpecPath),
+		RequiredReviews: specschema.ResolveSpecReviews(string(specBytes)),
 		Reviews:         attachedReviews(root, opts.Slug, opts.SpecID, opts.AttemptID),
 		SourceDigest:    source.Digest,
 		SetAside:        aside,
 	}
 	if state != nil {
+		input.SpecDigest = state.SpecDigest
 		input.BaseCommit = state.BaseCommit
 		input.Target = state.Target
 	}
@@ -273,17 +277,6 @@ func gitOutput(root string, args ...string) (string, error) {
 		return "", err
 	}
 	return string(out), nil
-}
-
-func resolveRequiredReviews(specPath string) []string {
-	if specPath != "" {
-		if b, err := os.ReadFile(specPath); err == nil {
-			if reviews := specschema.ResolveSpecReviews(string(b)); len(reviews) > 0 {
-				return reviews
-			}
-		}
-	}
-	return nil
 }
 
 func attachedReviews(root, slug, specID, attemptID string) map[string]execstate.Review {

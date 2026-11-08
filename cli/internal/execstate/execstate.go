@@ -24,6 +24,7 @@ const SchemaVersion = 1
 type State struct {
 	SchemaVersion  int               `json:"schemaVersion"`
 	AttemptID      string            `json:"attemptId"`
+	SpecDigest     string            `json:"specDigest,omitempty"`
 	Status         string            `json:"status"`
 	StartedAt      string            `json:"startedAt"`
 	CompletedAt    *string           `json:"completedAt,omitempty"`
@@ -143,6 +144,7 @@ func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 	state := &State{
 		SchemaVersion:  SchemaVersion,
 		AttemptID:      attemptID,
+		SpecDigest:     fmt.Sprintf("sha256:%x", sha256.Sum256(spec)),
 		Status:         "running",
 		StartedAt:      time.Now().UTC().Format(time.RFC3339Nano),
 		Gates:          map[string]string{},
@@ -160,6 +162,17 @@ func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 		return nil, err
 	}
 	return state, nil
+}
+
+func (state *State) CheckSpec(spec []byte) error {
+	// Legacy attempts have no digest and retain their existing grading behavior.
+	if state == nil || state.SpecDigest == "" {
+		return nil
+	}
+	if fmt.Sprintf("sha256:%x", sha256.Sum256(spec)) != state.SpecDigest {
+		return fmt.Errorf("the unit's spec changed after attempt %s started; specs are frozen once an attempt starts, so create a new unit (or a new attempt, if the change was made before work began)", state.AttemptID)
+	}
+	return nil
 }
 
 func RecordGate(root, slug, specID, gate, result, attemptID string) (*State, error) {

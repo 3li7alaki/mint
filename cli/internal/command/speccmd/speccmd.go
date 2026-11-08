@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"mint/internal/execstate"
 	"mint/internal/snapshot"
 	"mint/internal/specschema"
 	"mint/internal/statehome"
@@ -181,13 +182,28 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// Set refuses only on errors, like spec new. A warning (free-prose acceptance) used to
+// Set refuses validation errors and edits during a running attempt. A warning (free-prose acceptance) used to
 // block it too, so a unit could never gain the --prepare its replay gates needed.
 func Set(root, specPath string, flags Flags) ([]string, error) {
 	abs := resolveSpecPath(root, specPath)
 	b, err := os.ReadFile(abs)
 	if err != nil {
 		return nil, fmt.Errorf("Spec not found: %s", specPath)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return nil, err
+	}
+	for _, unit := range unitstore.List(root) {
+		stored, err := os.Stat(unitstore.SpecPath(root, unit.Slug, unit.SpecID))
+		if err != nil || !os.SameFile(info, stored) {
+			continue
+		}
+		for _, id := range unitstore.Attempts(root, unit.Slug, unit.SpecID) {
+			if state, ok := execstate.Read(root, unit.Slug, unit.SpecID, id); ok && state.Status == "running" {
+				return nil, fmt.Errorf("cannot change the unit's spec while attempt %s is running; create a new unit with mint spec new", id)
+			}
+		}
 	}
 	updated := applyFieldFlags(string(b), flags)
 	result := specschema.Validate(updated)

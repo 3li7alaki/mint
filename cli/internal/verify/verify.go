@@ -66,6 +66,11 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 		result.Error = "attempt does not exist; run mint exec init"
 		return result
 	}
+	specBytes, _ := os.ReadFile(specPath)
+	if err := state.CheckSpec(specBytes); err != nil {
+		result.Error = err.Error()
+		return result
+	}
 
 	var paths []string
 	baselineRef := ""
@@ -89,7 +94,6 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 			paths = append(paths, file.Path)
 		}
 	}
-	specBytes, _ := os.ReadFile(specPath)
 	spec := string(specBytes)
 	gates := specschema.ResolveSpecGates(spec)
 	if len(gates) == 0 && docclassify.IsDocsOnly(paths) {
@@ -240,7 +244,7 @@ func Run(root, slug, specID, attemptID, specPath string) (result Result) {
 		}
 	}
 	if result.Mode == "replay" && prepare == "" && !result.OK {
-		result.Hint = "gates ran in a replay worktree that holds only tracked files, so gitignored dependencies (node_modules, vendor, .env, generated code) are absent; declare them with <prepare>, e.g. mint spec set <spec> --prepare 'pnpm install --frozen-lockfile'"
+		result.Hint = "gates ran in a replay worktree that holds only tracked files, so gitignored dependencies (node_modules, vendor, .env, generated code) are absent; specs are frozen once an attempt starts, so create a new unit with <prepare>, e.g. mint spec new \"<title>\" --prepare 'pnpm install --frozen-lockfile'"
 	}
 	result.Declared = true
 	return result

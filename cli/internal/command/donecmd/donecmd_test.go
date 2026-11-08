@@ -318,7 +318,7 @@ func checkerFlags(command string) Flags {
 	}
 }
 
-func checkerUnit(t *testing.T, protected bool, gate string) string {
+func checkerUnit(t *testing.T, protected bool, gate string, specEdits ...func(string) string) string {
 	t.Helper()
 	root := doneRepo(t)
 	t.Setenv("MINT_STATE_HOME", t.TempDir())
@@ -330,6 +330,9 @@ func checkerUnit(t *testing.T, protected bool, gate string) string {
 		protection = "<protected>app.go</protected>"
 	}
 	xml := `<task><id>001</id><title>x</title><goal>x</goal><scope><can-modify>app.go</can-modify></scope>` + protection + `<acceptance>WHEN x, THE system SHALL y</acceptance><gates>tests: ` + gate + `</gates></task>`
+	for _, edit := range specEdits {
+		xml = edit(xml)
+	}
 	if err := statehome.Write(unitstore.SpecPath(root, "unit", "001"), []byte(xml)); err != nil {
 		t.Fatal(err)
 	}

@@ -9,28 +9,23 @@ import (
 
 	"mint/internal/execstate"
 	"mint/internal/statehome"
-	"mint/internal/unitstore"
 )
 
 func TestRunReviewRejectsSourceChangeWhileGatesRun(t *testing.T) {
 	for _, mode := range []string{"legacy", "replay"} {
 		t.Run(mode, func(t *testing.T) {
-			root, flags := reviewUnit(t)
-			cmd := exec.Command("git", "add", "app.go")
-			cmd.Dir = root
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("track source: %v\n%s", err, out)
-			}
 			gate := `printf 'package app\nvar X = 3\n' > app.go`
 			if mode == "replay" {
 				// Model a maker editing the original source during replay gates.
 				gate = `printf 'package app\nvar X = 3\n' > "$MINT_GATE_SOURCE_ROOT/app.go"`
 			}
-			t.Setenv("MINT_GATE_SOURCE_ROOT", root)
-			spec := `<task><scope><can-modify>app.go</can-modify></scope><gates>tests: ` + gate + `</gates><reviews>security</reviews></task>`
-			if err := statehome.Write(unitstore.SpecPath(root, "unit", "001"), []byte(spec)); err != nil {
-				t.Fatal(err)
+			root, flags := reviewUnit(t, gate)
+			cmd := exec.Command("git", "add", "app.go")
+			cmd.Dir = root
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("track source: %v\n%s", err, out)
 			}
+			t.Setenv("MINT_GATE_SOURCE_ROOT", root)
 			state, ok := execstate.Read(root, "unit", "001", "a1")
 			if !ok {
 				t.Fatal("missing attempt")

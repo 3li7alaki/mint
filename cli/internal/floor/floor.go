@@ -23,6 +23,7 @@ var TerminalStates = []string{
 
 type Input struct {
 	Spec              string
+	SpecDigest        string
 	ChangedFiles      []string
 	Patch             string
 	Gates             *GateResult

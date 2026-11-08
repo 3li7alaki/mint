@@ -126,7 +126,7 @@ func TestRunLogOutput(t *testing.T) {
 				want = fmt.Sprintf("  tier: full - %s alpha  ok middle  %s zeta\n", status, status) +
 					fmt.Sprintf("  alpha: %s, %s; last 20 lines of %s\n    | OUT\n    | ERR\n", status, reason, filepath.Join(dir, "01-alpha.log")) +
 					fmt.Sprintf("  zeta: %s, %s; last 20 lines of %s\n    | OUT\n    | ERR\n", status, reason, filepath.Join(dir, "03-zeta.log")) +
-					"  hint: gates ran in a replay worktree that holds only tracked files, so gitignored dependencies (node_modules, vendor, .env, generated code) are absent; declare them with <prepare>, e.g. mint spec set <spec> --prepare 'pnpm install --frozen-lockfile'\n"
+					"  hint: gates ran in a replay worktree that holds only tracked files, so gitignored dependencies (node_modules, vendor, .env, generated code) are absent; specs are frozen once an attempt starts, so create a new unit with <prepare>, e.g. mint spec new \"<title>\" --prepare 'pnpm install --frozen-lockfile'\n"
 			}
 			if got := stdout.String(); got != want {
 				t.Fatalf("output=%q, want %q", got, want)

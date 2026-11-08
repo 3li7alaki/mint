@@ -10,7 +10,6 @@ import (
 	"mint/internal/execstate"
 	"mint/internal/receipt"
 	"mint/internal/statehome"
-	"mint/internal/unitstore"
 )
 
 func TestDoneRejectsForgedCheckerVerdictSource(t *testing.T) {
@@ -54,14 +53,7 @@ func securityCheckerUnit(t *testing.T) string {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	root := checkerUnit(t, false, "true")
-	specPath := unitstore.SpecPath(root, "unit", "001")
-	spec, err := os.ReadFile(specPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := statehome.Write(specPath, []byte(strings.Replace(string(spec), "</task>", "<reviews>security</reviews></task>", 1))); err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return checkerUnit(t, false, "true", func(spec string) string {
+		return strings.Replace(spec, "</task>", "<reviews>security</reviews></task>", 1)
+	})
 }

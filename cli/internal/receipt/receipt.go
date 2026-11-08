@@ -46,6 +46,7 @@ type Record struct {
 	ID            string          `json:"id"`
 	Unit          UnitRef         `json:"unit"`
 	AttemptID     string          `json:"attemptId"`
+	SpecDigest    string          `json:"specDigest,omitempty"`
 	Terminal      string          `json:"terminal"`
 	Accepted      bool            `json:"accepted"`
 	VerdictSource string          `json:"verdictSource,omitempty"`
@@ -121,6 +122,7 @@ func New(opts NewOptions) (Record, error) {
 		ID:            id,
 		Unit:          UnitRef{Slug: opts.Slug, SpecID: opts.SpecID},
 		AttemptID:     opts.AttemptID,
+		SpecDigest:    opts.Input.SpecDigest,
 		Terminal:      opts.Terminal,
 		Accepted:      true,
 		VerdictSource: verdictSource,

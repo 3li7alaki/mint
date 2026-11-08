@@ -175,7 +175,7 @@ func reviewInput(t *testing.T, root string) floor.Input {
 	return input
 }
 
-func reviewUnit(t *testing.T) (string, Flags) {
+func reviewUnit(t *testing.T, gateOverride ...string) (string, Flags) {
 	t.Helper()
 	t.Setenv("MINT_STATE_HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -196,7 +196,11 @@ func reviewUnit(t *testing.T) (string, Flags) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`<task><scope><can-modify>app.go</can-modify></scope><gates>tests: true</gates><reviews>security</reviews></task>`), 0o600); err != nil {
+	gate := "true"
+	if len(gateOverride) > 0 {
+		gate = gateOverride[0]
+	}
+	if err := os.WriteFile(path, []byte(`<task><scope><can-modify>app.go</can-modify></scope><gates>tests: `+gate+`</gates><reviews>security</reviews></task>`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := execstate.Init(root, "unit", "001", "a1", &execstate.Maker{Executor: "codex", Vendor: "openai", Model: "test", Locality: "local", ExecutionRef: "maker"}); err != nil {

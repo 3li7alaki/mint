@@ -312,17 +312,22 @@ a/space: printf 'COLLISION\n'
 					t.Fatalf("log info=%v err=%v", info, err)
 				}
 			}
-			write(t, spec, `<task><gates>a space: printf 'NEW\n'</gates></task>`)
+			// Keep the frozen spec; stale and corrupted logs must still be replaced.
+			write(t, filepath.Join(dir, "stale.log"), "OLD\n")
+			write(t, result.Logs["a space"], "OLD\n")
 			result = Run(root, "unit", "001", "a1", spec)
-			if result.Error != "" || !result.OK || len(result.Logs) != 1 || result.PrepareLog != "" {
+			if result.Error != "" || !result.OK || len(result.Logs) != 4 || (result.PrepareLog != "") == legacy {
 				t.Fatalf("second result=%#v", result)
 			}
 			entries, err := os.ReadDir(dir)
-			if err != nil || len(entries) != 1 || entries[0].Name() != "01-a-space.log" {
+			if err != nil || len(entries) != len(logs) {
 				t.Fatalf("stale logs remain: entries=%v err=%v", entries, err)
 			}
+			if _, err := os.Stat(filepath.Join(dir, "stale.log")); !os.IsNotExist(err) {
+				t.Fatalf("stale log remains: %v", err)
+			}
 			body, err := os.ReadFile(result.Logs["a space"])
-			if err != nil || string(body) != "NEW\n" {
+			if err != nil || string(body) != "OUT\nERR\n" {
 				t.Fatalf("second log=%q err=%v", body, err)
 			}
 		})
@@ -330,7 +335,7 @@ a/space: printf 'COLLISION\n'
 }
 
 func TestRunGateResults(t *testing.T) {
-	const hint = "gates ran in a replay worktree that holds only tracked files, so gitignored dependencies (node_modules, vendor, .env, generated code) are absent; declare them with <prepare>, e.g. mint spec set <spec> --prepare 'pnpm install --frozen-lockfile'"
+	const hint = "gates ran in a replay worktree that holds only tracked files, so gitignored dependencies (node_modules, vendor, .env, generated code) are absent; specs are frozen once an attempt starts, so create a new unit with <prepare>, e.g. mint spec new \"<title>\" --prepare 'pnpm install --frozen-lockfile'"
 	for _, tc := range []struct {
 		name       string
 		gate       string

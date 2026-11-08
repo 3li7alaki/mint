@@ -80,6 +80,35 @@ func Prepare(root, baseline string, protected []string) (Worktree, error) {
 	if _, err := git(dir, "", "read-tree", "-u", "--reset", strings.TrimSpace(graded)); err != nil {
 		return Worktree{}, errors.Join(err, worktree.Close())
 	}
+	entries, err := git(dir, "", "ls-tree", "-rz", "--full-tree", worktree.GradedTree)
+	if err != nil {
+		return Worktree{}, errors.Join(err, worktree.Close())
+	}
+	for _, entry := range strings.Split(entries, "\x00") {
+		metadata, path, ok := strings.Cut(entry, "\t")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(metadata)
+		// Symlinks store link targets and submodules store commits, not regular file bytes.
+		if fields[0] != "100644" && fields[0] != "100755" {
+			continue
+		}
+		for _, pattern := range protected {
+			if !scopematch.MatchesAllowed(path, pattern) {
+				continue
+			}
+			// ponytail: protected files requiring smudge or line-ending conversion fail replay; byte identity is required.
+			hash, err := git(dir, "", "hash-object", "--no-filters", "--", path)
+			if err != nil {
+				return Worktree{}, errors.Join(err, worktree.Close())
+			}
+			if strings.TrimSpace(hash) != fields[2] {
+				return Worktree{}, errors.Join(fmt.Errorf("replay %q: replayed bytes do not match the graded tree", path), worktree.Close())
+			}
+			break
+		}
+	}
 	return worktree, nil
 }
 

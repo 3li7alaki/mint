@@ -84,6 +84,7 @@ mint verify harden-token 001 --attempt maker-1
 mint never guesses stack commands.
 Declared gates and review lenses remain required for documentation-only changes.
 mint refuses to grade a source that changed while its gates ran.
+Replay restores protected files from the baseline; protected files requiring smudge filters or line-ending conversion fail replay.
 Run independent reviews:
 
 ```bash

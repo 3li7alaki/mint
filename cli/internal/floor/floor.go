@@ -546,9 +546,10 @@ func reviewIndependenceFailure(input Input, lens string, review execstate.Review
 	if requiredLocality(input.Spec) == "local" && checker.Locality != "local" {
 		return "reviewer did not declare local execution"
 	}
-	if isSafetyReviewLens(lens) && !vendorDiversityWaived(input) {
+	// Declared lenses are explicit requirements, so the inferred-tier waiver never applies.
+	if isSafetyReviewLens(lens) {
 		if sameProvenance(checker.Vendor, maker.Vendor) {
-			return "safety review requires a different model vendor"
+			return "declared safety review lens requires a different model vendor; the vendor-diversity waiver cannot cover it"
 		}
 		return ""
 	}

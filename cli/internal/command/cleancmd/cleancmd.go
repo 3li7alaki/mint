@@ -74,7 +74,7 @@ type baselineRef struct{ name, commit string }
 func staleBaselineRefs(root string) ([]baselineRef, int, error) {
 	cmd := exec.Command("git", "for-each-ref", "--format=%(refname) %(objectname)", snapshot.BaselineRefPrefix)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_NO_REPLACE_OBJECTS=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	refs, err := cmd.Output()
@@ -98,6 +98,7 @@ func staleBaselineRefs(root string) ([]baselineRef, int, error) {
 	// NUL-delimited porcelain preserves paths containing newlines or quotes.
 	cmd = exec.Command("git", "worktree", "list", "--porcelain", "-z")
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1")
 	stderr.Reset()
 	cmd.Stderr = &stderr
 	listed, err := cmd.Output()
@@ -121,7 +122,15 @@ func staleBaselineRefs(root string) ([]baselineRef, int, error) {
 			continue
 		}
 		if path, live := worktrees[parts[0]]; live {
+			unlock, err := execstate.TryLockAttempt(path, parts[1], parts[2], parts[3])
+			if err != nil {
+				return nil, 0, err
+			}
+			if unlock == nil {
+				continue
+			}
 			state, ok := execstate.Read(path, parts[1], parts[2], parts[3])
+			unlock()
 			if ok && state.Status == "running" && state.BaselineRef != nil && *state.BaselineRef == name {
 				continue
 			}

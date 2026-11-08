@@ -145,6 +145,8 @@ func parseSpecArgs(args []string) ([]string, speccmd.Flags, error) {
 		}
 		var target *string
 		switch arg {
+		case "--target":
+			target = &flags.Target
 		case "--slug":
 			target = &flags.Slug
 		case "--goal":
@@ -195,9 +197,6 @@ func parseExecArgs(args []string) ([]string, execcmd.Flags, error) {
 		arg := args[i]
 		var target *string
 		switch arg {
-		case "--allow-dirty-baseline":
-			flags.AllowDirtyBaseline = true
-			continue
 		case "--":
 			return append(out, args[i:]...), flags, nil
 		case "--timeout":
@@ -435,7 +434,7 @@ func help(command string) (int, error) {
 	lines := map[string]string{
 		"":        "Usage: mint <command> [args]\nCommands: spec, exec, verify, review, done, status, receipt, note, clean",
 		"spec":    "Usage: mint spec new \"<title>\" [--slug <slug>] --goal <text> --scope <paths> [--protected <paths>] [--prepare <command>] --acceptance <EARS> [--gate 'label: command'] [--reviews <list>]\n       mint spec set <spec-path> [--protected <paths>] [--prepare <command>]\n       mint spec validate|scope <spec-path>",
-		"exec":    "Usage: mint exec init <slug> <spec-id> [--attempt <id>] --executor <name> --vendor <name> --model <name> --locality <local|remote> [--execution-ref <ref>] [--allow-dirty-baseline]\n       mint exec record-review|record-gate|set-status|show ...",
+		"exec":    "Usage: mint exec init <slug> <spec-id> [--attempt <id>] --executor <name> --vendor <name> --model <name> --locality <local|remote> [--execution-ref <ref>]\n       mint exec record-review|record-gate|set-status|show ...",
 		"verify":  "Usage: mint verify <slug> <spec-id> [--attempt <id>] [--spec <path>]",
 		"review":  "Usage: mint review --list | mint review --<lens> [--focus <text>]",
 		"done":    donecmd.Usage + "\nChecker: receives floor JSON on stdin after gates; stdout starts with ALLOW: <reason> or BLOCK: <reason>.\nOptional ATTEST adversarial|safety|tampering|vendorDiversity: <reason> lines supply attestations.\n--checker-timeout defaults to 15m. Checker provenance flags are required with --checker.",

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"mint/internal/snapshot"
 	"mint/internal/specschema"
 	"mint/internal/statehome"
 	"mint/internal/unitstore"
@@ -20,6 +21,7 @@ import (
 var templateText string
 
 type Flags struct {
+	Target       string
 	Slug         string
 	Goal         string
 	Scope        string
@@ -50,7 +52,7 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 	switch args[0] {
 	case "new":
 		if len(args) < 2 {
-			return 1, fmt.Errorf("Usage: mint spec new \"<title>\" [--slug <slug>] [--goal <text>] [--scope <paths>] [--protected <paths>] [--prepare <command>] [--acceptance <text>] [--gate 'label: command'] [--reviews <list>] [--parent-system <name> --parent-id <id>]")
+			return 1, fmt.Errorf("Usage: mint spec new \"<title>\" [--slug <slug>] [--target <branch>] [--goal <text>] [--scope <paths>] [--protected <paths>] [--prepare <command>] [--acceptance <text>] [--gate 'label: command'] [--reviews <list>] [--parent-system <name> --parent-id <id>]")
 		}
 		result, err := New(root, args[1], flags)
 		if err != nil {
@@ -140,6 +142,9 @@ func New(root, title string, flags Flags) (NewResult, error) {
 		Gates:   gates,
 		Reviews: reviews,
 	}
+	if flags.Target == "" {
+		flags.Target = snapshot.DefaultTarget(root)
+	}
 	scaffolded := applyFieldFlags(specschema.Scaffold(templateText, fields), flags)
 	scaffolded = applyParent(scaffolded, flags)
 	validation := specschema.Validate(scaffolded)
@@ -217,6 +222,13 @@ func resolveSpecPath(root, specPath string) string {
 
 func applyFieldFlags(xml string, flags Flags) string {
 	out := xml
+	if flags.Target != "" {
+		if strings.Contains(out, "<target>") {
+			out = replaceElementContent(out, "target", escapeXML(flags.Target))
+		} else {
+			out = strings.Replace(out, "</task>", "  <target>"+escapeXML(flags.Target)+"</target>\n</task>", 1)
+		}
+	}
 	if flags.Goal != "" {
 		out = replaceElementContent(out, "goal", escapeXML(flags.Goal))
 	}
@@ -275,7 +287,7 @@ func escapeXML(s string) string {
 }
 
 func printUsage(stdout io.Writer) {
-	fmt.Fprintln(stdout, "  Usage: mint spec new \"<title>\" [--slug <slug>] [--goal <text>] [--scope <paths>] [--protected <paths>] [--prepare <command>] [--acceptance <text>] [--gate 'label: command'] [--reviews <list>] [--parent-system <name> --parent-id <id>]")
+	fmt.Fprintln(stdout, "  Usage: mint spec new \"<title>\" [--slug <slug>] [--target <branch>] [--goal <text>] [--scope <paths>] [--protected <paths>] [--prepare <command>] [--acceptance <text>] [--gate 'label: command'] [--reviews <list>] [--parent-system <name> --parent-id <id>]")
 	fmt.Fprintln(stdout, "         mint spec set <spec-path> [--goal <text>] [--scope <paths>] [--protected <paths>] [--prepare <command>] [--acceptance <text>] [--steps <text>] [--commit <text>]")
 	fmt.Fprintln(stdout, "         mint spec validate|scope <spec-path>")
 }

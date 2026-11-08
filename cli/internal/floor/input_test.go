@@ -26,9 +26,9 @@ func TestBuildInputBaselineAndLegacyDiffs(t *testing.T) {
 		wantOld   bool
 		wantScope bool
 	}{
-		{"baseline", "", false, "src/new.go", []string{"src/new.go"}, false, true},
-		{"old baseline without ref", "", false, "src/new.go", []string{"src/new.go"}, false, true},
-		{"out of scope", "", false, "outside.go", []string{"outside.go"}, false, false},
+		{"baseline", "", false, "src/new.go", []string{"README.md", "src/new.go", "tracked.go"}, true, false},
+		{"old baseline without ref", "", false, "src/new.go", []string{"README.md", "src/new.go", "tracked.go"}, true, false},
+		{"out of scope", "", false, "outside.go", []string{"README.md", "outside.go", "tracked.go"}, true, false},
 		{"explicit HEAD", "HEAD", false, "src/new.go", []string{"tracked.go", "README.md", "src/new.go"}, true, false},
 		{"explicit ref", "HEAD~0", false, "src/new.go", []string{"tracked.go", "README.md", "src/new.go"}, true, false},
 		{"legacy state", "", true, "src/new.go", []string{"tracked.go", "README.md", "src/new.go"}, true, false},
@@ -51,7 +51,7 @@ func TestBuildInputBaselineAndLegacyDiffs(t *testing.T) {
 				if err := statehome.WriteJSON(execstate.Path(root, "unit", "001", "a1"), state); err != nil {
 					t.Fatal(err)
 				}
-			} else if _, err := execstate.Init(root, "unit", "001", "a1", maker, execstate.InitOptions{AllowDirtyBaseline: true}); err != nil {
+			} else if _, err := execstate.Init(root, "unit", "001", "a1", maker); err != nil {
 				t.Fatal(err)
 			}
 			if tc.name == "old baseline without ref" {
@@ -80,11 +80,11 @@ func TestBuildInputBaselineAndLegacyDiffs(t *testing.T) {
 			if strings.Contains(input.Patch, "tracked.go") != tc.wantOld || strings.Contains(input.Patch, "var X = 42") != tc.wantOld {
 				t.Fatalf("pre-existing modification in patch=%q want %v", input.Patch, tc.wantOld)
 			}
-			if strings.Contains(input.Patch, "dispatcher notes") {
+			if strings.Contains(input.Patch, "dispatcher notes") != (tc.base == "" && !tc.legacy) {
 				t.Fatalf("pre-existing untracked file in patch: %s", input.Patch)
 			}
-			if strings.Contains(input.Patch, "package worker") == tc.wantOld {
-				t.Fatalf("worker addition in patch=%q want %v", input.Patch, !tc.wantOld)
+			if strings.Contains(input.Patch, "package worker") != (tc.base == "" && !tc.legacy) {
+				t.Fatalf("worker addition in patch=%q want %v", input.Patch, tc.base == "" && !tc.legacy)
 			}
 			if c5 := clauseResult(t, Enforce(input), 5); c5.Pass != tc.wantScope {
 				t.Fatalf("scope pass=%v want %v: %s", c5.Pass, tc.wantScope, reason(c5))
@@ -144,10 +144,12 @@ func TestBaselineConsumersFetchMissingTree(t *testing.T) {
 			b := filepath.Join(t.TempDir(), "clone-b")
 			inputGit(t, a, "clone", "-q", "-b", "main", remote, b)
 			inputWrite(t, filepath.Join(a, "tracked.go"), "package app // BASELINE\n")
+			inputGit(t, a, "add", ".")
+			inputGit(t, a, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-qm", "advance target locally")
 			spec := `<task><protected>tracked.go</protected><gates>tests: grep -q BASELINE tracked.go</gates></task>`
 			inputWrite(t, unitstore.SpecPath(a, "unit", "001"), spec)
 			maker := &execstate.Maker{Executor: "codex", Vendor: "openai", Model: "gpt", Locality: "remote", ExecutionRef: "maker"}
-			state, err := execstate.Init(a, "unit", "001", "a1", maker, execstate.InitOptions{AllowDirtyBaseline: true})
+			state, err := execstate.Init(a, "unit", "001", "a1", maker)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -169,6 +169,11 @@ func ResolvePrepare(xml string) string {
 	return unescapeXML(strings.TrimSpace(inner))
 }
 
+func ResolveTarget(xml string) string {
+	inner, _ := tag(xml, "target")
+	return unescapeXML(strings.TrimSpace(inner))
+}
+
 func ResolveSpecReviews(xml string) []string {
 	inner, ok := tag(xml, "reviews")
 	if !ok {

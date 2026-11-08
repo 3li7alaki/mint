@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mint/internal/execstate"
@@ -39,10 +40,11 @@ func TestMainInitBaselineReceipt(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run("git", "init", "-q")
+			run("git", "init", "-qb", "main")
 			write("committed\n")
 			run("git", "add", ".")
 			run("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base")
+			base := strings.TrimSpace(string(run("git", "rev-parse", "HEAD")))
 			spec := `<task><scope><can-modify>app.txt</can-modify></scope><acceptance>WHEN app.txt changes, THE system SHALL review it</acceptance><gates>tests: true</gates></task>`
 			if err := statehome.Write(unitstore.SpecPath(root, "unit", "001"), []byte(spec)); err != nil {
 				t.Fatal(err)
@@ -50,11 +52,10 @@ func TestMainInitBaselineReceipt(t *testing.T) {
 			args := []string{"exec", "init", "unit", "001", "--attempt", "a1", "--executor", "test", "--vendor", "openai", "--model", "test", "--locality", "local", "--execution-ref", "maker"}
 			if dirty {
 				write("preexisting work\n")
-				args = append(args, "--allow-dirty-baseline")
 			}
 			printed := run(bin, args...)
 			state, ok := execstate.Read(root, "unit", "001", "a1")
-			if !ok || state.BaselineDirty != dirty || bytes.Contains(printed, []byte(`"baselineDirty": true`)) != dirty {
+			if !ok || state.BaseCommit != base || state.Target != "main" || !bytes.Contains(printed, []byte(`"baseCommit"`)) {
 				t.Fatalf("init state=%#v output=%s", state, printed)
 			}
 			write("reviewed work\n")
@@ -67,14 +68,21 @@ func TestMainInitBaselineReceipt(t *testing.T) {
 				t.Fatal(err)
 			}
 			record, err := receipt.Read(result.ReceiptPath)
-			if err != nil || record.BaselineDirty != dirty || result.Receipt.BaselineDirty != dirty {
+			if err != nil || record.BaseCommit != base || record.Target != "main" || result.Receipt.BaseCommit != base || result.Receipt.Target != "main" {
 				t.Fatalf("receipt=%#v err=%v output=%s", record, err, out)
 			}
 			data, err := os.ReadFile(result.ReceiptPath)
-			if err != nil || bytes.Contains(data, []byte(`"baselineDirty"`)) != dirty {
+			if err != nil || !bytes.Contains(data, []byte(`"baseCommit"`)) || !bytes.Contains(data, []byte(`"target"`)) {
 				t.Fatalf("receipt field presence: %s err=%v", data, err)
 			}
 			run(bin, "receipt", "verify", result.ReceiptPath, "--json")
 		})
+	}
+}
+
+func TestParseSpecTargetFlag(t *testing.T) {
+	args, flags, err := parseSpecArgs([]string{"new", "Target unit", "--target", "origin/trunk"})
+	if err != nil || len(args) != 2 || flags.Target != "origin/trunk" {
+		t.Fatalf("args=%v flags=%#v err=%v", args, flags, err)
 	}
 }

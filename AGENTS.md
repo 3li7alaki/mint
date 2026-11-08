@@ -60,7 +60,8 @@ mint exec init harden-token 001 --attempt maker-1 \
   --locality remote --execution-ref driver-run-42
 ```
 
-Init refuses uncommitted work unless `--allow-dirty-baseline` is passed, and the receipt records when the baseline was dirty.
+The baseline is the merge-base with the spec's target, so committed and uncommitted lane work are both reviewed.
+After rebasing onto a newer target, initialize a new attempt for the same spec to capture the new merge-base.
 
 `executor`, `vendor`, `model`, `locality`, and `executionRef` are opaque attributable claims.
 A driver may add `--observed-by` and `--attestation`; mint stores them but owns no executor

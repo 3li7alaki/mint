@@ -78,7 +78,9 @@ func TestInitCaptureFailureWritesNoAttempt(t *testing.T) {
 				if out, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("git init: %v\n%s", err, out)
 				}
-				t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+				if err := os.WriteFile(filepath.Join(root, ".git", "config"), []byte("[broken\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			spec := unitstore.SpecPath(root, "unit", "001")
 			if err := os.MkdirAll(filepath.Dir(spec), 0o700); err != nil {

@@ -118,7 +118,8 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 		SetAside:        aside,
 	}
 	if state != nil {
-		input.BaselineDirty = state.BaselineDirty
+		input.BaseCommit = state.BaseCommit
+		input.Target = state.Target
 	}
 	if state != nil && state.Maker != nil {
 		input.MakerExecutor = state.Maker.Executor
@@ -204,6 +205,7 @@ func validateBase(root, base string) error {
 	}
 	cmd := exec.Command("git", "rev-parse", "--verify", "--quiet", base+"^{commit}")
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1")
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("Unresolvable --base ref: %s", base)
 	}
@@ -257,6 +259,7 @@ func changedPatch(root, base string) (string, error) {
 func gitOutput(root string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1")
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err

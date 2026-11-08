@@ -26,7 +26,7 @@ func CaptureTree(root string) (string, error) {
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = strings.TrimSpace(worktreeRoot)
-		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+filepath.Join(indexDir, "index"))
+		cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1", "GIT_INDEX_FILE="+filepath.Join(indexDir, "index"))
 		out, err := cmd.Output()
 		return string(out), err
 	}
@@ -50,28 +50,67 @@ func CaptureTree(root string) (string, error) {
 	return strings.TrimSpace(tree), nil
 }
 
-// UncommittedPaths compares a captured tree with HEAD, or an empty unborn tree.
-func UncommittedPaths(root, tree string) ([]string, error) {
-	head, err := git(root, "rev-parse", "--verify", "--quiet", "HEAD^{tree}")
+// DefaultTarget records a branch name so later attempts follow target advances.
+func DefaultTarget(root string) string {
+	if ref, err := git(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
+		ref = strings.TrimPrefix(strings.TrimSpace(ref), "refs/remotes/")
+		if _, err := resolveTarget(root, ref); err == nil {
+			return ref
+		}
+	}
+	for _, branch := range []string{"main", "master"} {
+		if _, err := resolveTarget(root, branch); err == nil {
+			return branch
+		}
+	}
+	return ""
+}
+
+// resolveTarget avoids Git's tag-first short-name resolution.
+func resolveTarget(root, target string) (string, error) {
+	refs := []string{target}
+	if !strings.HasPrefix(target, "refs/") {
+		refs = []string{"refs/heads/" + target, "refs/remotes/" + target}
+	}
+	var commit string
+	var err error
+	for _, ref := range refs {
+		commit, err = git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+		if err == nil {
+			break
+		}
+	}
+	return commit, err
+}
+
+// ResolveBaseline uses Git's root-commit convention when HEAD is unborn.
+func ResolveBaseline(root, target string) (tree, baseCommit, resolvedTarget string, err error) {
+	head, err := git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
-			return nil, fmt.Errorf("Resolve HEAD tree: %w", err)
+			return "", "", "", fmt.Errorf("Resolve HEAD: %w", err)
 		}
 		// mktree uses the repository's object format rather than a hardcoded hash.
-		head, err = git(root, "mktree")
-		if err != nil {
-			return nil, fmt.Errorf("Create empty tree: %w", err)
-		}
+		tree, err = git(root, "mktree")
+		return strings.TrimSpace(tree), "", target, err
 	}
-	head = strings.TrimSpace(head)
-	if head == tree {
-		return nil, nil
+	if target == "" {
+		target = DefaultTarget(root)
 	}
-	paths, err := git(root, "diff-tree", "--no-renames", "-r", "--name-only", "-z", head, tree)
+	if target == "" {
+		return "", "", "", fmt.Errorf("no default target branch; add <target>branch</target> to the spec")
+	}
+	tip, err := resolveTarget(root, target)
 	if err != nil {
-		return nil, fmt.Errorf("Compare baseline with HEAD: %w", err)
+		return "", "", "", fmt.Errorf("Resolve target %q: %w", target, err)
 	}
-	return strings.Split(strings.TrimSuffix(paths, "\x00"), "\x00"), nil
+	baseCommit, err = git(root, "merge-base", strings.TrimSpace(head), strings.TrimSpace(tip))
+	if err != nil {
+		return "", "", "", fmt.Errorf("No merge-base between HEAD and target %q: %w", target, err)
+	}
+	baseCommit = strings.TrimSpace(baseCommit)
+	tree, err = git(root, "rev-parse", "--verify", baseCommit+"^{tree}")
+	return strings.TrimSpace(tree), baseCommit, target, err
 }
 
 // PinBaseline makes a tree reachable through a deterministic commit and a new ref.
@@ -85,6 +124,7 @@ func PinBaseline(root, ref, tree string) (string, error) {
 	cmd := exec.Command("git", "-c", "commit.gpgSign=false", "-c", "i18n.commitEncoding=UTF-8", "commit-tree", tree, "-m", "mint baseline")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),
+		"GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_AUTHOR_NAME=mint", "GIT_AUTHOR_EMAIL=mint@invalid",
 		"GIT_COMMITTER_NAME=mint", "GIT_COMMITTER_EMAIL=mint@invalid",
 		"GIT_AUTHOR_DATE=1970-01-01T00:00:00Z", "GIT_COMMITTER_DATE=1970-01-01T00:00:00Z")
@@ -185,7 +225,7 @@ func PatchFor(root, baseline, current string, files []string) (string, error) {
 	run := func(stdin string, args ...string) (string, error) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+filepath.Join(indexDir, "index"))
+		cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1", "GIT_INDEX_FILE="+filepath.Join(indexDir, "index"))
 		cmd.Stdin = strings.NewReader(stdin)
 		out, err := cmd.Output()
 		return string(out), err

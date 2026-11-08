@@ -225,14 +225,14 @@ second: printf ran > "$MINT_GATE_MARKER"
 	}
 }
 
-func TestRunDocsOnlyUsesBaseline(t *testing.T) {
+func TestRunPreInitSourceIsNotDocsOnly(t *testing.T) {
 	root := repo(t)
 	t.Setenv("MINT_STATE_HOME", t.TempDir())
 	write(t, filepath.Join(root, "app.go"), "package app\nvar X = 42\n")
 	spec := unitstore.SpecPath(root, "unit", "001")
 	write(t, spec, `<task><gates>tests: false</gates></task>`)
 	maker := &execstate.Maker{Executor: "codex", Vendor: "openai", Model: "gpt", Locality: "remote", ExecutionRef: "maker"}
-	if _, err := execstate.Init(root, "unit", "001", "a1", maker, execstate.InitOptions{AllowDirtyBaseline: true}); err != nil {
+	if _, err := execstate.Init(root, "unit", "001", "a1", maker); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(root, "README.md"), "worker docs\n")

@@ -49,7 +49,8 @@ type Record struct {
 	Terminal      string          `json:"terminal"`
 	Accepted      bool            `json:"accepted"`
 	VerdictSource string          `json:"verdictSource,omitempty"`
-	BaselineDirty bool            `json:"baselineDirty,omitempty"`
+	BaseCommit    string          `json:"baseCommit,omitempty"`
+	Target        string          `json:"target,omitempty"`
 	Snapshot      snapshot.Source `json:"snapshot"`
 	// VendorDiverse records whether the checker came from a different model
 	// vendor than the maker. A receipt issued on a single-vendor box is still a
@@ -123,7 +124,8 @@ func New(opts NewOptions) (Record, error) {
 		Terminal:      opts.Terminal,
 		Accepted:      true,
 		VerdictSource: verdictSource,
-		BaselineDirty: opts.Input.BaselineDirty,
+		BaseCommit:    opts.Input.BaseCommit,
+		Target:        opts.Input.Target,
 		Snapshot:      opts.Snapshot,
 		VendorDiverse: vendorDiverse(maker, checker),
 		Clauses:       append([]floor.ClauseResult(nil), opts.Result.Clauses...),

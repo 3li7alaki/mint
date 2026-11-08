@@ -33,7 +33,8 @@ type Input struct {
 	MakerModel        string
 	MakerLocality     string
 	MakerExecutionRef string
-	BaselineDirty     bool
+	BaseCommit        string
+	Target            string
 	TerminalState     string
 	RequiredReviews   []string
 	Reviews           map[string]execstate.Review

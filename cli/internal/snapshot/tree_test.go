@@ -9,6 +9,64 @@ import (
 	"testing"
 )
 
+func TestResolveBaselineIgnoresTagNamedMain(t *testing.T) {
+	root := newRepo(t)
+	gitRun(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
+	write(t, filepath.Join(root, "work.txt"), "base\n")
+	gitRun(t, root, "add", ".")
+	gitRun(t, root, "commit", "-qm", "base")
+	base, err := git(root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := git(root, "rev-parse", "HEAD^{tree}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "update-ref", "refs/remotes/origin/main", strings.TrimSpace(base))
+	gitRun(t, root, "checkout", "-qb", "lane")
+	write(t, filepath.Join(root, "work.txt"), "lane\n")
+	gitRun(t, root, "commit", "-qam", "lane")
+	gitRun(t, root, "tag", "main")
+	gitRun(t, root, "tag", "origin/main")
+	gitRun(t, root, "update-ref", "refs/remotes/main", "HEAD")
+	for _, target := range []string{"", "main", "refs/heads/main", "origin/main", "refs/remotes/origin/main"} {
+		t.Run("target="+target, func(t *testing.T) {
+			gotTree, gotBase, _, err := ResolveBaseline(root, target)
+			if err != nil || gotBase != strings.TrimSpace(base) || gotTree != strings.TrimSpace(tree) {
+				t.Fatalf("tree=%s base=%s err=%v; want branch main tree=%s base=%s", gotTree, gotBase, err, tree, base)
+			}
+		})
+	}
+	gitRun(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	if gotTree, gotBase, target, err := ResolveBaseline(root, ""); err != nil || gotBase != strings.TrimSpace(base) || gotTree != strings.TrimSpace(tree) || target != "origin/main" {
+		t.Fatalf("origin default: tree=%s base=%s target=%s err=%v", gotTree, gotBase, target, err)
+	}
+}
+
+func TestResolveBaselineRequiresBranchOrQualifiedRef(t *testing.T) {
+	root := newRepo(t)
+	gitRun(t, root, "commit", "--allow-empty", "-qm", "base")
+	gitRun(t, root, "tag", "tag-only")
+	if _, _, _, err := ResolveBaseline(root, "tag-only"); err == nil {
+		t.Fatal("short target resolved to a tag")
+	}
+	if _, _, target, err := ResolveBaseline(root, "refs/tags/tag-only"); err != nil || target != "refs/tags/tag-only" {
+		t.Fatalf("qualified target=%s err=%v", target, err)
+	}
+}
+
+func TestDefaultTargetSkipsMissingOriginHead(t *testing.T) {
+	root := newRepo(t)
+	gitRun(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
+	gitRun(t, root, "commit", "--allow-empty", "-qm", "base")
+	gitRun(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/missing")
+	gitRun(t, root, "tag", "origin/missing")
+	if got := DefaultTarget(root); got != "main" {
+		t.Fatalf("default target=%q want main", got)
+	}
+}
+
 func TestCaptureTreePreservesWorktreeAndIndex(t *testing.T) {
 	for _, kind := range []string{"unborn", "committed", "linked"} {
 		t.Run(kind, func(t *testing.T) {

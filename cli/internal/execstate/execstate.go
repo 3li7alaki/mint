@@ -14,6 +14,7 @@ import (
 
 	"mint/internal/atomic"
 	"mint/internal/snapshot"
+	"mint/internal/specschema"
 	"mint/internal/statehome"
 	"mint/internal/unitstore"
 )
@@ -33,7 +34,8 @@ type State struct {
 	BaselineTree   *string           `json:"baselineTree,omitempty"`
 	BaselineRef    *string           `json:"baselineRef,omitempty"`
 	BaselineCommit *string           `json:"baselineCommit,omitempty"`
-	BaselineDirty  bool              `json:"baselineDirty,omitempty"`
+	BaseCommit     string            `json:"baseCommit,omitempty"`
+	Target         string            `json:"target,omitempty"`
 }
 
 type Provenance struct {
@@ -95,16 +97,17 @@ func Read(root, slug, specID, attemptID string) (*State, bool) {
 	return &state, true
 }
 
-type InitOptions struct {
-	AllowDirtyBaseline bool
-}
-
-func Init(root, slug, specID, attemptID string, maker *Maker, opts ...InitOptions) (*State, error) {
+func Init(root, slug, specID, attemptID string, maker *Maker) (*State, error) {
 	if err := validateSegments(slug, specID, attemptID); err != nil {
 		return nil, err
 	}
-	if _, ok := unitstore.ResolveSpec(root, slug, specID); !ok {
+	specPath, ok := unitstore.ResolveSpec(root, slug, specID)
+	if !ok {
 		return nil, fmt.Errorf("unit %s/%s does not exist; create it with mint spec new", slug, specID)
+	}
+	spec, err := os.ReadFile(specPath)
+	if err != nil {
+		return nil, err
 	}
 	if maker == nil {
 		return nil, fmt.Errorf("maker provenance is required")
@@ -121,22 +124,9 @@ func Init(root, slug, specID, attemptID string, maker *Maker, opts ...InitOption
 	if _, exists := Read(root, slug, specID, attemptID); exists {
 		return nil, fmt.Errorf("attempt %s for %s/%s already exists; maker provenance is immutable", attemptID, slug, specID)
 	}
-	baseline, err := snapshot.CaptureTree(root)
+	baseline, baseCommit, target, err := snapshot.ResolveBaseline(root, specschema.ResolveTarget(string(spec)))
 	if err != nil {
 		return nil, fmt.Errorf("Capture baseline tree: %w", err)
-	}
-	paths, err := snapshot.UncommittedPaths(root, baseline)
-	if err != nil {
-		return nil, err
-	}
-	dirty := len(paths) > 0
-	if dirty && !(len(opts) > 0 && opts[0].AllowDirtyBaseline) {
-		shown := paths[:min(10, len(paths))]
-		more := ""
-		if len(paths) > len(shown) {
-			more = fmt.Sprintf(" (and %d more)", len(paths)-len(shown))
-		}
-		return nil, fmt.Errorf("uncommitted baseline paths: %q%s; commit or stash them, or pass --allow-dirty-baseline if this work is meant to be the baseline", shown, more)
 	}
 	worktreeID := strings.TrimPrefix(statehome.Resolve(root).WorktreeID, "sha256:")
 	random := make([]byte, 8)
@@ -161,7 +151,8 @@ func Init(root, slug, specID, attemptID string, maker *Maker, opts ...InitOption
 		BaselineTree:   &baseline,
 		BaselineRef:    &baselineRef,
 		BaselineCommit: &baselineCommit,
-		BaselineDirty:  dirty,
+		BaseCommit:     baseCommit,
+		Target:         target,
 	}
 	if err := writeNew(root, slug, specID, attemptID, state); err != nil {
 		// Preserve the write error and delete only the ref value this attempt created.
@@ -247,6 +238,13 @@ func SetStatus(root, slug, specID, status, attemptID string, commit *string) (*S
 	}
 	if state.CompletedAt != nil {
 		if state.Status == status {
+			if commit != nil && (state.Commit == nil || *state.Commit != *commit) {
+				recorded := ""
+				if state.Commit != nil {
+					recorded = *state.Commit
+				}
+				return nil, fmt.Errorf("attempt %s is terminal with commit %q; cannot change commit to %q", attemptID, recorded, *commit)
+			}
 			return state, nil
 		}
 		return nil, fmt.Errorf("attempt %s is terminal (%s) and immutable", attemptID, state.Status)
@@ -349,6 +347,18 @@ func writeNew(root, slug, specID, attemptID string, state *State) error {
 }
 
 func lockAttempt(root, slug, specID, attemptID string) (func(), error) {
+	for i := 0; i < 2000; i++ {
+		unlock, err := TryLockAttempt(root, slug, specID, attemptID)
+		if err != nil || unlock != nil {
+			return unlock, err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("attempt %s is locked by another writer", attemptID)
+}
+
+// TryLockAttempt returns a nil unlock without error when another writer holds it.
+func TryLockAttempt(root, slug, specID, attemptID string) (func(), error) {
 	if err := validateSegments(slug, specID, attemptID); err != nil {
 		return nil, err
 	}
@@ -359,18 +369,15 @@ func lockAttempt(root, slug, specID, attemptID string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	for i := 0; i < 2000; i++ {
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			_ = f.Close()
-			return func() { _ = os.Remove(path) }, nil
-		}
-		if !os.IsExist(err) {
-			return nil, err
-		}
-		time.Sleep(5 * time.Millisecond)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if os.IsExist(err) {
+		return nil, nil
 	}
-	return nil, fmt.Errorf("attempt %s is locked by another writer", attemptID)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
+	return func() { _ = os.Remove(path) }, nil
 }
 
 func validateSegments(slug, specID, attemptID string) error {

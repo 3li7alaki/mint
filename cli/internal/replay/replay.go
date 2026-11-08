@@ -119,8 +119,9 @@ func sweep(root string) {
 func git(root, index string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root
+	cmd.Env = snapshot.GitEnv()
 	if index != "" {
-		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+index)
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
 	}
 	out, err := cmd.Output()
 	if err != nil {

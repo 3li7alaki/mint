@@ -74,7 +74,7 @@ type baselineRef struct{ name, commit string }
 func staleBaselineRefs(root string) ([]baselineRef, int, error) {
 	cmd := exec.Command("git", "for-each-ref", "--format=%(refname) %(objectname)", snapshot.BaselineRefPrefix)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_NO_REPLACE_OBJECTS=1")
+	cmd.Env = append(snapshot.GitEnv(), "LC_ALL=C")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	refs, err := cmd.Output()
@@ -98,7 +98,7 @@ func staleBaselineRefs(root string) ([]baselineRef, int, error) {
 	// NUL-delimited porcelain preserves paths containing newlines or quotes.
 	cmd = exec.Command("git", "worktree", "list", "--porcelain", "-z")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1")
+	cmd.Env = snapshot.GitEnv()
 	stderr.Reset()
 	cmd.Stderr = &stderr
 	listed, err := cmd.Output()

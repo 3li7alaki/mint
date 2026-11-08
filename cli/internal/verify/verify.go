@@ -354,6 +354,7 @@ func runGate(root, command string, log io.Writer, env ...string) error {
 func gitOutput(root string, args ...string) string {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root
+	cmd.Env = snapshot.GitEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

@@ -26,7 +26,7 @@ func CaptureTree(root string) (string, error) {
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = strings.TrimSpace(worktreeRoot)
-		cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1", "GIT_INDEX_FILE="+filepath.Join(indexDir, "index"))
+		cmd.Env = append(GitEnv(), "GIT_INDEX_FILE="+filepath.Join(indexDir, "index"))
 		out, err := cmd.Output()
 		return string(out), err
 	}
@@ -123,8 +123,7 @@ func PinBaseline(root, ref, tree string) (string, error) {
 	}
 	cmd := exec.Command("git", "-c", "commit.gpgSign=false", "-c", "i18n.commitEncoding=UTF-8", "commit-tree", tree, "-m", "mint baseline")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
-		"GIT_NO_REPLACE_OBJECTS=1",
+	cmd.Env = append(GitEnv(),
 		"GIT_AUTHOR_NAME=mint", "GIT_AUTHOR_EMAIL=mint@invalid",
 		"GIT_COMMITTER_NAME=mint", "GIT_COMMITTER_EMAIL=mint@invalid",
 		"GIT_AUTHOR_DATE=1970-01-01T00:00:00Z", "GIT_COMMITTER_DATE=1970-01-01T00:00:00Z")
@@ -225,7 +224,7 @@ func PatchFor(root, baseline, current string, files []string) (string, error) {
 	run := func(stdin string, args ...string) (string, error) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1", "GIT_INDEX_FILE="+filepath.Join(indexDir, "index"))
+		cmd.Env = append(GitEnv(), "GIT_INDEX_FILE="+filepath.Join(indexDir, "index"))
 		cmd.Stdin = strings.NewReader(stdin)
 		out, err := cmd.Output()
 		return string(out), err

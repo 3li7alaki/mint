@@ -174,7 +174,7 @@ func git(root string, args ...string) (string, error) {
 func gitBytes(root string, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GIT_NO_REPLACE_OBJECTS=1")
+	cmd.Env = GitEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, err

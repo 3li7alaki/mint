@@ -13,8 +13,15 @@ import (
 
 const outputLimit = 1 << 20 // Bound each output stream to 1 MiB.
 
+var wallNow = time.Now
+var wallTicks = func() (<-chan time.Time, func()) {
+	ticker := time.NewTicker(time.Second)
+	return ticker.C, ticker.Stop
+}
+
 // RunCommand bounds execution time and output, killing the process group on cancellation.
 func RunCommand(root, command string, stdin []byte, timeout time.Duration) (stdout, stderr []byte, exceeded, timedOut bool, err error) {
+	start := wallNow().Round(0) // Wall time includes system sleep; monotonic time may not.
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
@@ -33,11 +40,32 @@ func RunCommand(root, command string, stdin []byte, timeout time.Duration) (stdo
 	out := boundedOutput{onLimit: cancel}
 	var errOut boundedOutput
 	cmd.Stdout, cmd.Stderr = &out, &errOut
+	watchDone := make(chan struct{})
+	var wallTimedOut bool
+	go func() {
+		defer close(watchDone)
+		ticks, stop := wallTicks()
+		defer stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticks:
+				if wallNow().Sub(start) >= timeout {
+					wallTimedOut = true
+					cancel()
+					return
+				}
+			}
+		}
+	}()
 	err = cmd.Run()
+	cancel()
+	<-watchDone
 	if err != nil && cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
-	return out.buffer.Bytes(), errOut.buffer.Bytes(), out.exceeded, ctx.Err() == context.DeadlineExceeded, err
+	return out.buffer.Bytes(), errOut.buffer.Bytes(), out.exceeded, wallTimedOut || ctx.Err() == context.DeadlineExceeded, err
 }
 
 type boundedOutput struct {

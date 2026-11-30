@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type Location struct {
@@ -23,13 +24,30 @@ type Location struct {
 	Dir           string `json:"dir"`
 }
 
+// gitDirs caches the three git lookups per root for the life of the process. Commands
+// resolve the same root once per unit and attempt: `mint status` on a worktree holding 60
+// running attempts spawned 4,893 git processes and took 48 s (2026-11-30). Only a root git
+// recognized is cached, so a directory that becomes a repository later is still resolved.
+var gitDirs sync.Map // abs root -> [3]string{worktreeRoot, commonGitDir, gitDir}
+
 func Resolve(root string) Location {
-	worktreeRoot := canonical(git(root, "rev-parse", "--show-toplevel"))
-	if worktreeRoot == "" {
-		worktreeRoot = canonical(root)
+	key, _ := filepath.Abs(root)
+	var worktreeRoot, commonGitDir, gitDir string
+	if hit, ok := gitDirs.Load(key); ok {
+		dirs := hit.([3]string)
+		worktreeRoot, commonGitDir, gitDir = dirs[0], dirs[1], dirs[2]
+	} else {
+		top := canonical(git(root, "rev-parse", "--show-toplevel"))
+		worktreeRoot = top
+		if worktreeRoot == "" {
+			worktreeRoot = canonical(root)
+		}
+		commonGitDir = canonical(git(worktreeRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+		gitDir = canonical(git(worktreeRoot, "rev-parse", "--path-format=absolute", "--git-dir"))
+		if top != "" && commonGitDir != "" && gitDir != "" {
+			gitDirs.Store(key, [3]string{worktreeRoot, commonGitDir, gitDir})
+		}
 	}
-	commonGitDir := canonical(git(worktreeRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-	gitDir := canonical(git(worktreeRoot, "rev-parse", "--path-format=absolute", "--git-dir"))
 	if commonGitDir == "" {
 		commonGitDir = worktreeRoot
 	}

@@ -101,7 +101,7 @@ func TestCleanPreservesExistingStateOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	report := "1 orphanable lock file(s) and 1 incomplete completion claim(s) in this worktree state\n"
+	report := "1 incomplete completion claim(s) in this worktree state\n"
 	for _, yes := range []bool{false, true} {
 		t.Run(fmt.Sprintf("yes=%v", yes), func(t *testing.T) {
 			var out bytes.Buffer
@@ -110,16 +110,17 @@ func TestCleanPreservesExistingStateOutput(t *testing.T) {
 			}
 			ending := "re-run with --yes after confirming no mint process is writing this worktree\n"
 			if yes {
-				ending = "removed 2 orphanable state file(s)\n"
+				ending = "removed 1 incomplete completion claim(s)\n"
 			}
 			if want := report + ending; out.String() != want {
 				t.Fatalf("output=%q want=%q", out.String(), want)
 			}
-			for _, path := range []string{lock, claim} {
-				_, err := os.Stat(path)
-				if (yes && !os.IsNotExist(err)) || (!yes && err != nil) {
-					t.Fatalf("unexpected state file status: %s: %v", path, err)
-				}
+			if _, err := os.Stat(claim); (yes && !os.IsNotExist(err)) || (!yes && err != nil) {
+				t.Fatalf("unexpected claim status: %v", err)
+			}
+			// Lock files are flock-held and never removed, or a live waiter and a newcomer split the lock.
+			if _, err := os.Stat(lock); err != nil {
+				t.Fatalf("clean removed a lock file: %v", err)
 			}
 		})
 	}

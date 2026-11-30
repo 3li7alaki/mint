@@ -93,7 +93,8 @@ authenticated identity.
 
 Attempt evidence is immutable once the attempt reaches a terminal outcome, and repeating a
 terminal status with a different `--commit` is refused. Read-modify-write updates are serialized
-by a per-attempt lock.
+by a per-attempt `flock`, which the kernel releases when its holder dies, so a crashed mint
+never leaves an attempt locked.
 
 ## 3. Gates
 
@@ -230,9 +231,9 @@ git push origin 'refs/mint/baselines/*:refs/mint/baselines/*'
 ```
 
 When a baseline object is missing, mint fetches that one ref by name from `origin`. `mint clean`
-previews leftover locks, baseline refs and incomplete receipt claims, and `mint clean --yes`
-removes them; it never removes the ref of an attempt whose lock is held, and never touches remote
-refs.
+previews stale baseline refs and incomplete receipt claims, and `mint clean --yes` removes them;
+it never removes the ref of an attempt whose lock is held, never deletes lock files (removing one
+a waiter has open would split the lock), and never touches remote refs.
 
 ## 7. What the floor cannot stop
 

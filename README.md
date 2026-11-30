@@ -171,7 +171,7 @@ copy of the repository. It is planned, not built.
 | `mint status` | report units, attempts, missing evidence and freshness |
 | `mint receipt` | show or verify a receipt |
 | `mint note` | keep unit and floor reasoning |
-| `mint clean` | report or remove leftover locks, baseline refs and incomplete receipt claims |
+| `mint clean` | report or remove stale baseline refs and incomplete receipt claims; lock files stay |
 
 `verify`, `done`, `status` and `receipt` take `--json`, and `spec new` and `exec`
 always answer in JSON. Integrate against the JSON, never the human output.

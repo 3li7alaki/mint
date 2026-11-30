@@ -32,19 +32,14 @@ func TestCleanSkipsBaselineWhileInitHoldsAttemptLock(t *testing.T) {
 	// This is init's window between pinning its ref and writing attempt state.
 	for _, yes := range []bool{false, true} {
 		var out bytes.Buffer
-		ending := "re-run with --yes after confirming no mint process is writing this worktree\n"
-		if yes {
-			ending = "removed 1 orphanable state file(s)\n"
-		}
-		want := "1 orphanable lock file(s) and 0 incomplete completion claim(s) in this worktree state\n" + ending
-		if code, err := Run(root, Flags{Yes: yes}, &out); err != nil || code != 0 || out.String() != want {
+		if code, err := Run(root, Flags{Yes: yes}, &out); err != nil || code != 0 || out.String() != "nothing to clean\n" {
 			t.Fatalf("yes=%v code=%d err=%v output=%q", yes, code, err, &out)
 		}
 		if got := cleanGit(t, root, "rev-parse", ref); got != commit {
 			t.Fatal("clean deleted initializing baseline")
 		}
-		if _, err := os.Stat(unitstore.AttemptLockPath(root, "unit", "001", "a1")); (yes && !os.IsNotExist(err)) || (!yes && err != nil) {
-			t.Fatalf("unexpected lock status: yes=%v err=%v", yes, err)
+		if _, err := os.Stat(unitstore.AttemptLockPath(root, "unit", "001", "a1")); err != nil {
+			t.Fatalf("clean removed a held lock: %v", err)
 		}
 	}
 	unlock()
@@ -54,35 +49,23 @@ func TestCleanSkipsBaselineWhileInitHoldsAttemptLock(t *testing.T) {
 	}
 }
 
-func TestCleanRemovesStaleLockWithLiveBaseline(t *testing.T) {
+// A lock file a dead process left behind (saqr p3, 2026-11-21) no longer blocks writers:
+// flock is released by the kernel, so the leftover file is just reopened and locked.
+func TestLeftoverLockFileDoesNotBlockWriters(t *testing.T) {
 	root := cleanRepo(t)
-	state := cleanAttempt(t, root, "a1")
+	cleanAttempt(t, root, "a1")
 	lock := unitstore.AttemptLockPath(root, "unit", "001", "a1")
 	if err := statehome.Write(lock, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, yes := range []bool{false, true} {
-		var out bytes.Buffer
-		ending := "re-run with --yes after confirming no mint process is writing this worktree\n"
-		if yes {
-			ending = "removed 1 orphanable state file(s)\n"
-		}
-		want := "1 orphanable lock file(s) and 0 incomplete completion claim(s) in this worktree state\n" + ending
-		if code, err := Run(root, Flags{Yes: yes}, &out); err != nil || code != 0 || out.String() != want {
-			t.Fatalf("yes=%v code=%d err=%v output=%q", yes, code, err, &out)
-		}
-		if _, err := os.Stat(lock); (yes && !os.IsNotExist(err)) || (!yes && err != nil) {
-			t.Fatalf("unexpected lock status: yes=%v err=%v", yes, err)
-		}
-		if got := cleanGit(t, root, "rev-parse", *state.BaselineRef); got != *state.BaselineCommit {
-			t.Fatal("clean deleted live baseline")
-		}
+	if _, err := execstate.SetStatus(root, "unit", "001", "budget-exhausted", "a1", nil); err != nil {
+		t.Fatalf("leftover lock blocked a writer: %v", err)
 	}
 	var out bytes.Buffer
-	if code, err := Run(root, Flags{Yes: true}, &out); err != nil || code != 0 || out.String() != "nothing to clean\n" {
-		t.Fatalf("repeat clean: code=%d err=%v output=%q", code, err, &out)
+	if code, err := Run(root, Flags{Yes: true}, &out); err != nil || code != 0 {
+		t.Fatalf("clean: code=%d err=%v output=%q", code, err, &out)
 	}
-	if got := cleanGit(t, root, "rev-parse", *state.BaselineRef); got != *state.BaselineCommit {
-		t.Fatal("clean deleted live baseline after removing stale lock")
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatalf("clean removed a lock file: %v", err)
 	}
 }

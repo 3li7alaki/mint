@@ -5,10 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -367,10 +370,17 @@ func lockAttempt(root, slug, specID, attemptID string) (func(), error) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	return nil, fmt.Errorf("attempt %s is locked by another writer", attemptID)
+	message := fmt.Sprintf("attempt %s is locked by another writer", attemptID)
+	body, err := os.ReadFile(unitstore.AttemptLockPath(root, slug, specID, attemptID))
+	if pid, parseErr := strconv.Atoi(strings.TrimSpace(string(body))); err == nil && parseErr == nil && pid > 0 {
+		message += fmt.Sprintf(" (pid %d)", pid)
+	}
+	return nil, errors.New(message)
 }
 
 // TryLockAttempt returns a nil unlock without error when another writer holds it.
+// The lock file stays on disk after unlock: removing it would let a waiter that already opened
+// it and a newcomer that recreates it hold two different locks on the same attempt.
 func TryLockAttempt(root, slug, specID, attemptID string) (func(), error) {
 	if err := validateSegments(slug, specID, attemptID); err != nil {
 		return nil, err
@@ -382,15 +392,25 @@ func TryLockAttempt(root, slug, specID, attemptID string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if os.IsExist(err) {
-		return nil, nil
-	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	_ = f.Close()
-	return func() { _ = os.Remove(path) }, nil
+	if err := lockFile(f); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	// The pid is diagnostics only, for the "locked by another writer" message.
+	if err := f.Truncate(0); err == nil {
+		_, _ = fmt.Fprintf(f, "%d", os.Getpid())
+	}
+	return func() {
+		_ = unlockFile(f)
+		_ = f.Close()
+	}, nil
 }
 
 func validateSegments(slug, specID, attemptID string) error {

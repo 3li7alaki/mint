@@ -141,7 +141,9 @@ mint exec run-review harden-token 001 security --attempt maker-1 \
 The reviewer gets the same JSON on stdin as a checker. Its first non-empty stdout line must be
 `PASS: <reason>` or `FAIL: <reason>`; anything else, a non-zero exit, a timeout (`--timeout`,
 default `15m`, counted in wall-clock time including system sleep) or more than 1 MiB on stdout
-records a failed review. mint stores stdout and stderr
+records a `no-verdict` review, unless the first line already said `FAIL`, which stays `failed`.
+`no-verdict` means the reviewer never judged the work (a crash, a refusal, an empty output); it
+fails the lens like `failed` does, and `mint status` lists it as `review:<lens>:no-verdict`. mint stores stdout and stderr
 (each kept up to 1 MiB; longer stderr is truncated, not failed) as `review-<lens>.log` and records
 digests of that log, of the command, and of the source the review saw. A review of a source that
 has since changed does not count.

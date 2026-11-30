@@ -131,7 +131,9 @@ func missingEvidence(state *execstate.State, gates map[string]string, reviews []
 			}
 		}
 		for _, lens := range reviews {
-			if state.Reviews[lens].Verdict != "passed" {
+			if verdict := state.Reviews[lens].Verdict; verdict == "no-verdict" {
+				missing = append(missing, "review:"+lens+":no-verdict")
+			} else if verdict != "passed" {
 				missing = append(missing, "review:"+lens)
 			}
 		}

@@ -98,27 +98,33 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 		}
 		command := strings.Join(args[5:], " ")
 		out, diagnostics, exceeded, timedOut, runErr := proc.RunCommand(root, command, stdin, flags.Timeout)
-		verdict, reason := "failed", "malformed review first line: expected PASS: <reason> or FAIL: <reason>"
+		// A reviewer that never said PASS or FAIL (crash, timeout, refusal, empty output) is recorded
+		// as no-verdict, not failed: saqr lost five rounds to infra failures that looked like FAILs.
+		verdict, reason, said := "no-verdict", "malformed review first line: expected PASS: <reason> or FAIL: <reason>", ""
 		for _, line := range strings.Split(string(out), "\n") {
 			if line = strings.TrimSpace(line); line == "" {
 				continue
 			}
 			decision, detail, valid := strings.Cut(line, ": ")
 			if valid && strings.TrimSpace(detail) != "" && (decision == "PASS" || decision == "FAIL") {
-				reason = strings.TrimSpace(detail)
-				if decision == "PASS" {
-					verdict = "passed"
-				}
+				said, reason = decision, strings.TrimSpace(detail)
 			}
 			break
 		}
 		switch {
+		case said == "FAIL":
+			verdict = "failed"
 		case timedOut:
-			verdict, reason = "failed", fmt.Sprintf("review timed out after %s", flags.Timeout)
+			reason = fmt.Sprintf("review timed out after %s", flags.Timeout)
 		case exceeded:
-			verdict, reason = "failed", "review stdout exceeded 1 MiB"
+			reason = "review stdout exceeded 1 MiB"
 		case runErr != nil:
-			verdict, reason = "failed", fmt.Sprintf("review failed: %v", runErr)
+			reason = fmt.Sprintf("review command failed: %v", runErr)
+		case said == "PASS":
+			verdict = "passed"
+		}
+		if verdict == "no-verdict" {
+			reason = "no verdict: " + reason
 		}
 		if len(out) > 0 && len(diagnostics) > 0 && out[len(out)-1] != '\n' {
 			out = append(out, '\n')

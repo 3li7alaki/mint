@@ -40,20 +40,20 @@ func TestRecordReviewIsDeclaredAndCannotSatisfyRequiredLens(t *testing.T) {
 
 func TestRunReviewEvidenceAndRequiredLens(t *testing.T) {
 	for _, tc := range []struct {
-		name, command string
-		pass          bool
+		name, command, verdict string
 	}{
-		{"pass", "printf '\nPASS: ok\nfull report\n'; printf 'diagnostic\n' >&2", true},
-		{"fail", "printf 'FAIL: x\n'", false},
-		{"malformed", "printf 'looks good\nPASS: too late\n'", false},
-		{"no reason", "printf 'PASS: \n'", false},
-		{"case sensitive", "printf 'pass: ok\n'", false},
-		{"empty", "printf '\n  \n'", false},
-		{"stderr only", "printf 'PASS: ok\n' >&2", false},
-		{"nonzero", "printf 'PASS: ok\n'; exit 7", false},
-		{"timeout", "sleep 30 & wait", false},
-		{"oversized", "printf 'PASS: ok\n'; head -c 1048576 /dev/zero", false},
-		{"unbounded", "printf 'PASS: ok\n'; cat /dev/zero", false},
+		{"pass", "printf '\nPASS: ok\nfull report\n'; printf 'diagnostic\n' >&2", "passed"},
+		{"fail", "printf 'FAIL: x\n'", "failed"},
+		{"fail nonzero", "printf 'FAIL: x\n'; exit 1", "failed"},
+		{"malformed", "printf 'looks good\nPASS: too late\n'", "no-verdict"},
+		{"no reason", "printf 'PASS: \n'", "no-verdict"},
+		{"case sensitive", "printf 'pass: ok\n'", "no-verdict"},
+		{"empty", "printf '\n  \n'", "no-verdict"},
+		{"stderr only", "printf 'PASS: ok\n' >&2", "no-verdict"},
+		{"nonzero", "printf 'PASS: ok\n'; exit 7", "no-verdict"},
+		{"timeout", "sleep 30 & wait", "no-verdict"},
+		{"oversized", "printf 'PASS: ok\n'; head -c 1048576 /dev/zero", "no-verdict"},
+		{"unbounded", "printf 'PASS: ok\n'; cat /dev/zero", "no-verdict"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, flags := reviewUnit(t)
@@ -65,7 +65,8 @@ func TestRunReviewEvidenceAndRequiredLens(t *testing.T) {
 			var out, stderr bytes.Buffer
 			start := time.Now()
 			code, err := Run(root, []string{"run-review", "unit", "001", "security", "--", tc.command}, flags, &out, &stderr)
-			if err != nil || (code == 0) != tc.pass {
+			pass := tc.verdict == "passed"
+			if err != nil || (code == 0) != pass || (tc.verdict == "no-verdict") != strings.HasPrefix(stderr.String(), "no verdict: ") {
 				t.Fatalf("code=%d err=%v out=%s stderr=%s", code, err, &out, &stderr)
 			}
 			if time.Since(start) > 5*time.Second {
@@ -80,16 +81,16 @@ func TestRunReviewEvidenceAndRequiredLens(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !review.Observed || review.SourceDigest != before.Digest || review.OutputDigest != fmt.Sprintf("sha256:%x", sha256.Sum256(body)) || (review.Verdict == "passed") != tc.pass {
+			if !review.Observed || review.SourceDigest != before.Digest || review.OutputDigest != fmt.Sprintf("sha256:%x", sha256.Sum256(body)) || review.Verdict != tc.verdict {
 				t.Fatalf("review=%#v, log length=%d", review, len(body))
 			}
-			if tc.pass && string(body) != "\nPASS: ok\nfull report\ndiagnostic\n" {
+			if pass && string(body) != "\nPASS: ok\nfull report\ndiagnostic\n" {
 				t.Fatalf("full output missing: %q", body)
 			}
 			// BuildInput reruns gates, which must not erase the review's output log.
 			input := reviewInput(t, root)
-			if c := floor.Enforce(input).Clauses[0]; c.Pass != tc.pass {
-				t.Fatalf("required lens result=%#v, want pass=%v", c, tc.pass)
+			if c := floor.Enforce(input).Clauses[0]; c.Pass != pass {
+				t.Fatalf("required lens result=%#v, want pass=%v", c, pass)
 			}
 			if again, err := os.ReadFile(execstate.ReviewLogPath(root, "unit", "001", "a1", "security")); err != nil || !bytes.Equal(again, body) {
 				t.Fatalf("gate rerun lost review log: %v", err)

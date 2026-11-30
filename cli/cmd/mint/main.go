@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -35,12 +34,9 @@ func run(args []string) (int, error) {
 	if len(args) == 0 {
 		return usage()
 	}
+	// base answers help at any depth before "--", so `mint spec new --help` never reaches a
+	// parser that rejects it; args[0] names the command whose usage to print.
 	if base.Command(args) == "help" {
-		return help("")
-	}
-	// Help is answered at any depth before a parser can reject it as an unknown flag:
-	// `mint spec new --help` used to fail with "unknown spec flag: --help".
-	if len(args) >= 2 && slices.Contains(args[1:], "--help") {
 		return help(args[0])
 	}
 	if base.Command(args) == "version" {
@@ -445,7 +441,8 @@ func help(command string) (int, error) {
 	}
 	text, ok := lines[command]
 	if !ok {
-		return 1, fmt.Errorf("unknown command: %s", command)
+		// An explicit help request is never an error: unknown or flag-spelled commands get the overview.
+		text = lines[""]
 	}
 	fmt.Fprintln(os.Stdout, text)
 	return 0, nil

@@ -66,7 +66,7 @@ var (
 		"stuck-escalated": true, "external-stop": true,
 	}
 	gateResults    = map[string]bool{"pass": true, "fail": true, "skip": true, "inconclusive": true}
-	reviewVerdicts = map[string]bool{"passed": true, "failed": true}
+	reviewVerdicts = map[string]bool{"passed": true, "failed": true, "no-verdict": true}
 )
 
 func Path(root, slug, specID, attemptID string) string {

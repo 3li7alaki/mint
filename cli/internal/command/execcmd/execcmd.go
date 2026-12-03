@@ -10,7 +10,6 @@ import (
 
 	"mint/internal/execstate"
 	"mint/internal/floor"
-	"mint/internal/proc"
 	"mint/internal/unitstore"
 )
 
@@ -72,7 +71,7 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			return 1, fmt.Errorf("--timeout must be positive")
 		}
 		if flags.Timeout == 0 {
-			flags.Timeout = 15 * time.Minute // Match the acceptance checker's review budget.
+			flags.Timeout = defaultReviewTimeout
 		}
 		attemptID, err := resolveAttemptID(root, args[1], args[2], flags.Attempt)
 		if err != nil {
@@ -97,40 +96,7 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			return 1, err
 		}
 		command := strings.Join(args[5:], " ")
-		started := time.Now()
-		out, diagnostics, exceeded, timedOut, runErr := proc.RunCommand(root, command, stdin, flags.Timeout)
-		// A reviewer that never said PASS or FAIL (crash, timeout, refusal, empty output) is recorded
-		// as no-verdict, not failed: saqr lost five rounds to infra failures that looked like FAILs.
-		verdict, reason, said := "no-verdict", "malformed review first line: expected PASS: <reason> or FAIL: <reason>", ""
-		for _, line := range strings.Split(string(out), "\n") {
-			if line = strings.TrimSpace(line); line == "" {
-				continue
-			}
-			decision, detail, valid := strings.Cut(line, ": ")
-			if valid && strings.TrimSpace(detail) != "" && (decision == "PASS" || decision == "FAIL") {
-				said, reason = decision, strings.TrimSpace(detail)
-			}
-			break
-		}
-		switch {
-		case said == "FAIL":
-			verdict = "failed"
-		case timedOut:
-			reason = fmt.Sprintf("review timed out after %s", flags.Timeout)
-		case exceeded:
-			reason = "review stdout exceeded 1 MiB"
-		case runErr != nil:
-			reason = fmt.Sprintf("review command failed: %v", runErr)
-		case said == "PASS":
-			verdict = "passed"
-		}
-		if verdict == "no-verdict" {
-			reason = "no verdict: " + reason
-		}
-		if len(out) > 0 && len(diagnostics) > 0 && out[len(out)-1] != '\n' {
-			out = append(out, '\n')
-		}
-		state, err = execstate.RecordObservedReview(root, args[1], args[2], args[3], verdict, attemptID, &reviewer, append(out, diagnostics...), input.SourceDigest, command, started)
+		state, verdict, reason, err := runReviewer(root, args[1], args[2], attemptID, input.SourceDigest, stdin, reviewer, args[3], command, flags.Timeout)
 		if err != nil {
 			return 1, err
 		}
@@ -140,6 +106,9 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			code = 1
 		}
 		return code, err
+
+	case "run-reviews":
+		return runReviews(root, args[1:], flags, stdout, stderr)
 
 	case "record-review":
 		if len(args) != 5 {
@@ -256,6 +225,6 @@ func printJSON(stdout io.Writer, value any) (int, error) {
 }
 
 func usage(stdout io.Writer) (int, error) {
-	fmt.Fprintln(stdout, "Usage: mint exec init|record-gate|run-review|record-review|set-status|show ...")
+	fmt.Fprintln(stdout, "Usage: mint exec init|record-gate|run-review|run-reviews|record-review|set-status|show ...")
 	return 1, nil
 }

@@ -16,7 +16,8 @@ failure cases, and fails if any of it stops behaving as written here.
 2. Start an attempt with honest provenance: `mint exec init`.
 3. Work only inside scope.
 4. Run the declared gates: `mint verify`.
-5. Get independent review: a checker mint launches, or `mint exec run-review`.
+5. Get independent review: a checker mint launches, `mint exec run-review`, or
+   `mint exec run-reviews` for several lenses at once.
 6. Run `mint done` and treat only its receipt as proof.
 7. Use `mint status --json` to inspect units, attempts, missing evidence, receipts and freshness.
 
@@ -39,7 +40,7 @@ The JSON response holds the unit ID and the absolute spec path. Specs are operat
 repository files. `mint spec set <spec-path>` can change the goal, scope, acceptance, target,
 protected paths, prepare, steps and commit; gates and reviews are fixed at creation. Each attempt
 is graded against the spec it started with: `exec init` records a digest of the spec, `done`,
-`verify` and `run-review` refuse a spec that changed since then however it was changed, and
+`verify`, `run-review` and `run-reviews` refuse a spec that changed since then however it was changed, and
 `spec set` refuses while any attempt of the unit is running. An edit made after every attempt has
 ended applies only to attempts started afterwards. Attempts started by a mint that predates spec
 digests carry none and are not checked. Prefer a new unit when the claim itself
@@ -116,7 +117,7 @@ baseline, gates run in a clean replay worktree built from the candidate tree:
   locate the repository and worktree run without that lockdown. A shallow clone therefore fails
   closed when mint walks past its depth.
 - A unit that declares gates gets them even when the change is documentation only.
-- If the source changes while gates run, `done` and `run-review` refuse to grade it; rerun once
+- If the source changes while gates run, `done`, `run-review` and `run-reviews` refuse to grade it; rerun once
   the worktree is quiet. A standalone `mint verify` does not make that comparison.
 
 Gate and prepare output is saved in full under `<state>/attempts/<slug>/<spec>/<attempt>.logs/`,
@@ -150,6 +151,29 @@ digests of that log, of the command, and of the source the review saw. Every rou
 `reviewRounds` with its own log; only the latest per lens counts. An adapter whose reviewer said
 nothing must print nothing: printing `FAIL: no verdict` itself records a real failure. A review of a source that
 has since changed does not count.
+
+For more than one lens, `run-reviews` runs the gates once and then every reviewer at the same
+time, instead of rerunning the gates before each lens:
+
+```bash
+mint exec run-reviews harden-token 001 reviews.json --attempt maker-1
+```
+
+```json
+{"schemaVersion": 1, "reviews": [
+  {"lens": "security", "executor": "opencode", "vendor": "zai", "model": "glm-5.2",
+   "locality": "remote", "executionRef": "reviewer-run-9", "timeout": "20m",
+   "command": "review-command --args"}
+]}
+```
+
+Every field but `timeout` is required (`observedBy` and `attestation` are accepted too); without
+it the `--timeout` flag or `15m` applies. A lens may appear once. A bad plan is refused before
+gates run. When the gates are not green no reviewer starts and nothing is recorded. Each lens
+gets its own verdict and round, under the rules above. The command exits 0 only when every lens
+passed, and prints one `<lens>: <verdict>: <reason>` line each on stderr. All reviewers share the
+worktree, so they must only read it: an edit makes every review of that source stale. Keep
+the plan file outside the worktree or ignored, or it becomes part of the diff.
 
 `mint exec record-review` still exists for bookkeeping, but it records the review as declared and
 it never satisfies a required lens. `mint review --<lens>` prints a lens prompt and launches

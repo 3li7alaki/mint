@@ -165,6 +165,15 @@ run mint done reviewed 001 --attempt maker-4 --checker "$CHECKER" $CHECK_FLAGS -
 expect_status 0
 expect 'PASS - floor clean, done'
 
+# 10b. run-reviews: one gate run, then every reviewer in the plan together.
+run mint exec init reviewed 001 --attempt maker-5 --executor codex --vendor openai \
+    --model gpt-6.1-sol --locality local --execution-ref run-46
+printf '{"schemaVersion":1,"reviews":[{"lens":"security","executor":"opencode","vendor":"zai","model":"glm-5.2","locality":"local","executionRef":"reviewer-2","command":"%s"},{"lens":"adversarial","executor":"opencode","vendor":"zai","model":"glm-5.2","locality":"local","executionRef":"reviewer-3","command":"echo FAIL: one bug"}]}' "$REVIEWER" >"$WORK/plan.json"
+run mint exec run-reviews reviewed 001 "$WORK/plan.json" --attempt maker-5
+expect_status 1
+expect 'security: passed: token handling unchanged'
+expect 'adversarial: failed: one bug'
+
 # 11. Each attempt is graded against the spec it started with. spec set works when no attempt
 #     runs, is refused while one does, and a hand edit of the spec file is refused at grading.
 run mint spec new "loose" --slug loose --goal "Edit freely until work starts" --scope "src/**" \

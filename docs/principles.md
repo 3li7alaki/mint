@@ -27,7 +27,7 @@ freshness.
 6. Provenance is generic and attributable. Typed claims are explicit but unauthenticated;
    external observations carry only the trust of their attester.
 7. Observed beats declared. A required review lens counts only when mint watched the review
-   happen: a checker it launched attested it, or `run-review` ran the reviewer. A verdict file
+   happen: a checker it launched attested it, or `run-review` or `run-reviews` ran the reviewer. A verdict file
    mint was handed can still carry acceptance for checkers mint cannot launch, but it is recorded
    as declared (or the non-checker source it names), cannot claim to be the checker, cannot waive
    vendor diversity, and the receipt says which kind of evidence it rests on.

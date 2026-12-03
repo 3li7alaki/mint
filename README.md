@@ -127,10 +127,12 @@ replay worktree whenever the attempt has a baseline, which every attempt started
 by current mint does. Regular files under `<protected>`, plus CI workflows and hook config by
 default, are restored there to their baseline bytes, and mint hashes them on disk
 to prove it. A spec that declares gates gets them even for a docs-only change. If
-the source changes while the gates run, `done` and `run-review` refuse to grade it.
+the source changes while the gates run, `done`, `run-review` and `run-reviews` refuse
+to grade it.
 
 **Reviews** count only when mint saw them happen: a checker mint launched
-attested the lens, or `mint exec run-review` ran the reviewer itself. A review
+attested the lens, or `mint exec run-review` ran the reviewer itself. For several
+lenses, `mint exec run-reviews` runs the gates once and the reviewers in parallel. A review
 typed in with `mint exec record-review` is stored as declared and never meets a
 required lens.
 

@@ -24,6 +24,6 @@ against a build of this tree. If
 a change alters what a command prints or how it behaves, update the docs and the script together.
 
 Use a genuinely independent context for required reviews and acceptance: a checker that
-`mint done --checker` launches, or `mint exec run-review`. Safety-sensitive work requires a
+`mint done --checker` launches, `mint exec run-review` or `mint exec run-reviews`. Safety-sensitive work requires a
 different model vendor. Do not add repo-local `.mint` state or mint entries to
 `.gitignore`; tests use `MINT_STATE_HOME`.

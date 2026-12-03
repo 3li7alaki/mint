@@ -95,3 +95,36 @@ func TestRunReviewsRejectsBadPlansBeforeGates(t *testing.T) {
 		})
 	}
 }
+
+// The maker in reviewUnit is openai, and its spec requires security.
+func TestSameVendorSafetyReviewerIsRefusedBeforeGates(t *testing.T) {
+	for name, tc := range map[string]struct {
+		lens, vendor string
+		refused      bool
+	}{
+		"same vendor":                {"security", "openai", true},
+		"same vendor, other case":    {"security", "OpenAI", true},
+		"other vendor":               {"security", "anthropic", false},
+		"lens the spec does not ask": {"data-loss", "openai", false},
+		"not a safety lens":          {"adversarial", "openai", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			review := strings.Replace(planned(tc.lens, "s", "echo 'PASS: ok'"), "anthropic", tc.vendor, 1)
+			for _, command := range []string{"run-review", "run-reviews"} {
+				gateRuns := filepath.Join(t.TempDir(), "gates")
+				root, flags := reviewUnit(t, "touch "+gateRuns)
+				flags.Vendor = tc.vendor
+				args := []string{"run-review", "unit", "001", tc.lens, "--", "echo 'PASS: ok'"}
+				if command == "run-reviews" {
+					args = []string{"run-reviews", "unit", "001", writePlan(t, review)}
+				}
+				var out, stderr bytes.Buffer
+				code, err := Run(root, args, flags, &out, &stderr)
+				_, statErr := os.Stat(gateRuns)
+				if refused := err != nil && strings.Contains(err.Error(), "different model vendor"); refused != tc.refused || (code != 0) != tc.refused || os.IsNotExist(statErr) != tc.refused {
+					t.Fatalf("%s: code=%d err=%v gates=%v stderr=%s", command, code, err, statErr, &stderr)
+				}
+			}
+		})
+	}
+}

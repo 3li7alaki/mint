@@ -57,6 +57,20 @@ func runReviewer(root, slug, specID, attemptID, sourceDigest string, stdin []byt
 	return state, verdict, reason, err
 }
 
+func refuseDoomedReviewer(root, slug, specID string, state *execstate.State, lens, vendor string) error {
+	if state.Maker == nil {
+		return nil
+	}
+	spec, err := os.ReadFile(unitstore.SpecPath(root, slug, specID))
+	if err != nil {
+		return err
+	}
+	if reason := floor.SafetyReviewerConflict(string(spec), state.Maker.Vendor, lens, vendor); reason != "" {
+		return fmt.Errorf("%s", reason)
+	}
+	return nil
+}
+
 type reviewPlan struct {
 	SchemaVersion int             `json:"schemaVersion"`
 	Reviews       []plannedReview `json:"reviews"`
@@ -143,6 +157,11 @@ func runReviews(root string, args []string, flags Flags, stdout, stderr io.Write
 	state, ok := execstate.Read(root, slug, specID, attemptID)
 	if !ok || state.CompletedAt != nil {
 		return 1, fmt.Errorf("review requires an existing non-terminal attempt")
+	}
+	for _, review := range plan {
+		if err := refuseDoomedReviewer(root, slug, specID, state, review.Lens, review.Vendor); err != nil {
+			return 1, err
+		}
 	}
 	input, err := floor.BuildInput(root, floor.BuildOptions{
 		Slug: slug, SpecID: specID, AttemptID: attemptID, SpecPath: unitstore.SpecPath(root, slug, specID),

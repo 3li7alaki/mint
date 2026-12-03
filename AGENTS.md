@@ -179,6 +179,10 @@ the plan file outside the worktree or ignored, or it becomes part of the diff.
 it never satisfies a required lens. `mint review --<lens>` prints a lens prompt and launches
 nothing.
 
+`run-review` and `run-reviews` refuse, before gates, a reviewer from the maker's own vendor for a
+safety lens the spec requires (`security`, `trust-boundary`, `accessibility`, `data-loss`,
+`safety`): `done` could never accept that review.
+
 **Independence.** Normal work may be checked by the same vendor only from a distinct execution
 reference; a different executor under the same vendor does not establish it. Safety reviews and
 safety-tier acceptance need a different vendor from the maker. The safety tier is declared by

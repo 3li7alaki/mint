@@ -85,6 +85,9 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 		if !ok || state.CompletedAt != nil {
 			return 1, fmt.Errorf("review requires an existing non-terminal attempt")
 		}
+		if err := refuseDoomedReviewer(root, args[1], args[2], state, args[3], reviewer.Vendor); err != nil {
+			return 1, err
+		}
 		input, err := floor.BuildInput(root, floor.BuildOptions{
 			Slug: args[1], SpecID: args[2], AttemptID: attemptID, SpecPath: unitstore.SpecPath(root, args[1], args[2]),
 		})

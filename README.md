@@ -142,7 +142,8 @@ required lens.
 **Independence** is structural. The checker must come from a different execution
 than the maker. Safety work, which the floor detects from the diff or a spec
 declares with `<risk>safety</risk>`, needs a different model vendor, and so does
-any safety review lens a spec asks for, such as `security`. A box with one vendor
+any safety review lens a spec asks for, such as `security`; a same-vendor reviewer for
+one is refused before it runs. A box with one vendor
 can finish a safety tier the floor only inferred, when a checker mint ran attests
 `vendorDiversity`; the receipt then says `vendorDiverse: false`. That waiver never
 covers a declared tier or a declared safety lens.

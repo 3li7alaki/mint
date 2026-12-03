@@ -565,6 +565,21 @@ func reviewIndependenceFailure(input Input, lens string, review execstate.Review
 	return ""
 }
 
+// SafetyReviewerConflict says why a reviewer can never satisfy a safety lens this spec requires,
+// before it runs: clause 1 refuses a same-vendor safety review at done whatever it finds (saqr
+// candle-log lost nine rounds to that). A lens the spec does not require stays advisory.
+func SafetyReviewerConflict(spec, makerVendor, lens, vendor string) string {
+	if !isSafetyReviewLens(lens) || !sameProvenance(makerVendor, vendor) {
+		return ""
+	}
+	for _, required := range specschema.ResolveSpecReviews(spec) {
+		if strings.TrimSpace(required) == lens {
+			return fmt.Sprintf("%s is a required safety lens and needs a different model vendor than the maker (%s); no reviewer was started", lens, makerVendor)
+		}
+	}
+	return ""
+}
+
 func isSafetyReviewLens(lens string) bool {
 	switch normalizeProvenance(lens) {
 	case "security", "trust-boundary", "accessibility", "data-loss", "safety":

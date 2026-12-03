@@ -146,7 +146,9 @@ records a `no-verdict` review, unless the first line already said `FAIL`, which 
 `no-verdict` means the reviewer never judged the work (a crash, a refusal, an empty output); it
 fails the lens like `failed` does, and `mint status` lists it as `review:<lens>:no-verdict`. mint stores stdout and stderr
 (each kept up to 1 MiB; longer stderr is truncated, not failed) as `review-<lens>.log` and records
-digests of that log, of the command, and of the source the review saw. A review of a source that
+digests of that log, of the command, and of the source the review saw. Every round is kept in
+`reviewRounds` with its own log; only the latest per lens counts. An adapter whose reviewer said
+nothing must print nothing: printing `FAIL: no verdict` itself records a real failure. A review of a source that
 has since changed does not count.
 
 `mint exec record-review` still exists for bookkeeping, but it records the review as declared and

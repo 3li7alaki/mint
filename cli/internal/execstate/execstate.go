@@ -33,6 +33,7 @@ type State struct {
 	CompletedAt    *string           `json:"completedAt,omitempty"`
 	Gates          map[string]string `json:"gates"`
 	Reviews        map[string]Review `json:"reviews"`
+	ReviewRounds   []ReviewRound     `json:"reviewRounds,omitempty"`
 	Commit         *string           `json:"commit,omitempty"`
 	Maker          *Maker            `json:"maker,omitempty"`
 	BaselineTree   *string           `json:"baselineTree,omitempty"`
@@ -61,6 +62,16 @@ type Review struct {
 	OutputDigest  string     `json:"outputDigest,omitempty"`
 	CommandDigest string     `json:"commandDigest,omitempty"`
 	SourceDigest  string     `json:"sourceDigest,omitempty"`
+}
+
+// ReviewRound is one run-review, in order. Reviews keeps only the latest per lens, which is what
+// the floor reads; rounds are history and satisfy nothing.
+type ReviewRound struct {
+	Lens       string `json:"lens"`
+	StartedAt  string `json:"startedAt"`
+	FinishedAt string `json:"finishedAt"`
+	Log        string `json:"log"`
+	Review
 }
 
 var (
@@ -192,14 +203,14 @@ func RecordGate(root, slug, specID, gate, result, attemptID string) (*State, err
 }
 
 func RecordReview(root, slug, specID, key, verdict, attemptID string, reviewer *Provenance) (*State, error) {
-	return recordReview(root, slug, specID, key, verdict, attemptID, reviewer, nil, "", "")
+	return recordReview(root, slug, specID, key, verdict, attemptID, reviewer, nil, "", "", time.Time{})
 }
 
-func RecordObservedReview(root, slug, specID, key, verdict, attemptID string, reviewer *Provenance, output []byte, sourceDigest, command string) (*State, error) {
+func RecordObservedReview(root, slug, specID, key, verdict, attemptID string, reviewer *Provenance, output []byte, sourceDigest, command string, started time.Time) (*State, error) {
 	if !IsLiteralSegment(key) || sourceDigest == "" {
 		return nil, fmt.Errorf("observed review requires a literal lens and source digest")
 	}
-	return recordReview(root, slug, specID, key, verdict, attemptID, reviewer, output, sourceDigest, command)
+	return recordReview(root, slug, specID, key, verdict, attemptID, reviewer, output, sourceDigest, command, started)
 }
 
 // Gate verification replaces its logs; review evidence must survive later gate runs.
@@ -207,7 +218,7 @@ func ReviewLogPath(root, slug, specID, attemptID, lens string) string {
 	return filepath.Join(strings.TrimSuffix(Path(root, slug, specID, attemptID), ".json")+".review-logs", "review-"+lens+".log")
 }
 
-func recordReview(root, slug, specID, key, verdict, attemptID string, reviewer *Provenance, output []byte, sourceDigest, command string) (*State, error) {
+func recordReview(root, slug, specID, key, verdict, attemptID string, reviewer *Provenance, output []byte, sourceDigest, command string, started time.Time) (*State, error) {
 	if strings.TrimSpace(key) == "" {
 		return nil, fmt.Errorf("review key is required")
 	}
@@ -233,10 +244,39 @@ func recordReview(root, slug, specID, key, verdict, attemptID string, reviewer *
 			}
 			review.OutputDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(output))
 			review.CommandDigest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(command)))
+			name, err := writeRoundLog(filepath.Dir(path), len(state.ReviewRounds)+1, output)
+			if err != nil {
+				return err
+			}
+			state.ReviewRounds = append(state.ReviewRounds, ReviewRound{
+				Lens: key, Log: name, Review: review,
+				StartedAt: started.UTC().Format(time.RFC3339Nano), FinishedAt: time.Now().UTC().Format(time.RFC3339Nano),
+			})
 		}
 		state.Reviews[key] = review
 		return nil
 	})
+}
+
+// writeRoundLog takes the first free number: a crash before the state write, or an older mint
+// that drops reviewRounds, leaves logs behind that must not be overwritten. The lens is not in
+// the name, so a long one cannot pass the filesystem's limit.
+func writeRoundLog(dir string, n int, output []byte) (string, error) {
+	for ; ; n++ {
+		name := fmt.Sprintf("round-%03d.log", n)
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if _, err := f.Write(output); err != nil {
+			_ = f.Close()
+			return "", err
+		}
+		return name, f.Close()
+	}
 }
 
 func SetStatus(root, slug, specID, status, attemptID string, commit *string) (*State, error) {

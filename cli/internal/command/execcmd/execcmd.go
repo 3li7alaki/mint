@@ -97,6 +97,7 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			return 1, err
 		}
 		command := strings.Join(args[5:], " ")
+		started := time.Now()
 		out, diagnostics, exceeded, timedOut, runErr := proc.RunCommand(root, command, stdin, flags.Timeout)
 		// A reviewer that never said PASS or FAIL (crash, timeout, refusal, empty output) is recorded
 		// as no-verdict, not failed: saqr lost five rounds to infra failures that looked like FAILs.
@@ -129,7 +130,7 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 		if len(out) > 0 && len(diagnostics) > 0 && out[len(out)-1] != '\n' {
 			out = append(out, '\n')
 		}
-		state, err = execstate.RecordObservedReview(root, args[1], args[2], args[3], verdict, attemptID, &reviewer, append(out, diagnostics...), input.SourceDigest, command)
+		state, err = execstate.RecordObservedReview(root, args[1], args[2], args[3], verdict, attemptID, &reviewer, append(out, diagnostics...), input.SourceDigest, command, started)
 		if err != nil {
 			return 1, err
 		}

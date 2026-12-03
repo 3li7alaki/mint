@@ -99,6 +99,40 @@ func TestRunReviewEvidenceAndRequiredLens(t *testing.T) {
 	}
 }
 
+// Reviews keeps the latest verdict per lens; every round, its log included, must survive it.
+func TestRunReviewKeepsEveryRound(t *testing.T) {
+	root, flags := reviewUnit(t)
+	// A log a crashed run left behind keeps its bytes.
+	orphan := filepath.Join(filepath.Dir(execstate.ReviewLogPath(root, "unit", "001", "a1", "security")), "round-002.log")
+	if err := os.MkdirAll(filepath.Dir(orphan), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(orphan, []byte("orphan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"printf 'FAIL: first\n'", "true", "printf 'PASS: third\n'"} {
+		var out, stderr bytes.Buffer
+		if _, err := Run(root, []string{"run-review", "unit", "001", "security", "--", command}, flags, &out, &stderr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if body, err := os.ReadFile(orphan); err != nil || string(body) != "orphan" {
+		t.Fatalf("orphan round log overwritten: %q %v", body, err)
+	}
+	state, _ := execstate.Read(root, "unit", "001", "a1")
+	var verdicts []string
+	for _, round := range state.ReviewRounds {
+		verdicts = append(verdicts, round.Verdict)
+		body, err := os.ReadFile(filepath.Join(filepath.Dir(execstate.ReviewLogPath(root, "unit", "001", "a1", "security")), round.Log))
+		if err != nil || round.OutputDigest != fmt.Sprintf("sha256:%x", sha256.Sum256(body)) || round.StartedAt > round.FinishedAt {
+			t.Fatalf("round %#v: %v", round, err)
+		}
+	}
+	if got := strings.Join(verdicts, ","); got != "failed,no-verdict,passed" || state.Reviews["security"].Verdict != "passed" {
+		t.Fatalf("rounds=%s latest=%s", got, state.Reviews["security"].Verdict)
+	}
+}
+
 func TestRunReviewReceivesCheckerPayloadAndRejectsSourceChanges(t *testing.T) {
 	root, flags := reviewUnit(t)
 	path := filepath.Join(t.TempDir(), "payload.json")

@@ -36,9 +36,10 @@ type UnitStatus struct {
 }
 
 type AttemptStatus struct {
-	AttemptID string   `json:"attemptId"`
-	Status    string   `json:"status"`
-	Missing   []string `json:"missingEvidence,omitempty"`
+	AttemptID    string   `json:"attemptId"`
+	Status       string   `json:"status"`
+	Missing      []string `json:"missingEvidence,omitempty"`
+	ReviewRounds int      `json:"reviewRounds,omitempty"`
 }
 
 type ReceiptStatus struct {
@@ -69,6 +70,9 @@ func Run(root string, flags Flags, stdout io.Writer) (int, error) {
 			fmt.Fprintf(stdout, "  attempt %s: %s", attempt.AttemptID, attempt.Status)
 			if len(attempt.Missing) > 0 {
 				fmt.Fprintf(stdout, " (missing: %v)", attempt.Missing)
+			}
+			if attempt.ReviewRounds > 0 {
+				fmt.Fprintf(stdout, " (review rounds: %d)", attempt.ReviewRounds)
 			}
 			fmt.Fprintln(stdout)
 		}
@@ -103,7 +107,7 @@ func Build(root string) Report {
 				missing = append(missing, "acceptance-verdict")
 				sort.Strings(missing)
 			}
-			unit.Attempts = append(unit.Attempts, AttemptStatus{AttemptID: attemptID, Status: state.Status, Missing: missing})
+			unit.Attempts = append(unit.Attempts, AttemptStatus{AttemptID: attemptID, Status: state.Status, Missing: missing, ReviewRounds: len(state.ReviewRounds)})
 		}
 		for _, path := range receipt.List(root, ref.Slug, ref.SpecID) {
 			record, err := receipt.Read(path)

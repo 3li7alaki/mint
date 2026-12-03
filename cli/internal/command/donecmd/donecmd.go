@@ -3,6 +3,7 @@ package donecmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -101,6 +102,13 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 	if terminalState == "" {
 		terminalState = "done-verified"
 	}
+	if flags.Checker == "" {
+		// Before the gates, so a reserved source is refused whatever else is wrong.
+		source, _ := floor.ReadVerdict(verdictPath)["source"].(string)
+		if strings.EqualFold(strings.TrimSpace(source), "checker") {
+			return 1, fmt.Errorf("source %q is reserved for a checker mint runs; use --checker", "checker")
+		}
+	}
 	before, err := captureSnapshot(root, flags.Base)
 	if err != nil {
 		fmt.Fprintln(stderr, "snapshot:", err)
@@ -115,15 +123,17 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 		TerminalState: terminalState,
 		AttemptID:     attemptID,
 		Base:          flags.Base,
+		ScopeFirst:    true,
 	})
-	if err != nil {
+	var outOfScope *floor.ScopeError
+	if err != nil && !errors.As(err, &outOfScope) {
 		fmt.Fprintln(stderr, err)
 		return 1, nil
 	}
 	var checkerLog string
 	var checkerText bytes.Buffer
 	var checkerWarnings []string
-	if flags.Checker != "" {
+	if flags.Checker != "" && outOfScope == nil {
 		input.Verdict = runChecker(root, flags.Checker, checker, flags.CheckerTimeout, input, &checkerText)
 		input.CheckerRan = true
 		checkerLog = filepath.Join(unitstore.GateLogDir(root, slug, specID, attemptID), "checker.log")
@@ -152,7 +162,12 @@ func Run(root string, args []string, flags Flags, stdout, stderr io.Writer) (int
 			input.Verdict["source"] = "declared"
 		}
 	}
-	result := floor.Enforce(input)
+	var result floor.Result
+	if outOfScope != nil {
+		result = outOfScope.Result
+	} else {
+		result = floor.Enforce(input)
+	}
 	var issued *receipt.Record
 	var receiptPath string
 	if result.Pass {

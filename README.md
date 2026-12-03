@@ -130,6 +130,9 @@ to prove it. A spec that declares gates gets them even for a docs-only change. I
 the source changes while the gates run, `done`, `run-review` and `run-reviews` refuse
 to grade it.
 
+`mint done` checks scope first: an out-of-scope file is refused before any gate or
+checker runs. Otherwise it always runs the gates again itself.
+
 **Reviews** count only when mint saw them happen: a checker mint launched
 attested the lens, or `mint exec run-review` ran the reviewer itself. For several
 lenses, `mint exec run-reviews` runs the gates once and the reviewers in parallel. A review

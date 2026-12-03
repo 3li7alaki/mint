@@ -261,6 +261,11 @@ previews stale baseline refs and incomplete receipt claims, and `mint clean --ye
 it never removes the ref of an attempt whose lock is held, never deletes lock files (removing one
 a waiter has open would split the lock), and never touches remote refs.
 
+`mint done` checks scope (clause 5) before anything else. When a changed file is outside the
+unit's scope it refuses at once, without running the gates or the checker, and reports clause 5
+only, so `clauses` holds one entry. Nothing can waive scope, so the outcome is the same. When
+scope is clean, `done` always runs every gate again.
+
 ## 7. What the floor cannot stop
 
 mint runs as the same user as the agents it checks. An agent that can write the repository's

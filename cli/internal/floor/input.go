@@ -27,7 +27,15 @@ type BuildOptions struct {
 	TerminalState string
 	AttemptID     string
 	Base          string
+	// ScopeFirst refuses an out-of-scope diff with a *ScopeError before any gate runs.
+	ScopeFirst bool
 }
+
+// ScopeError is a clause 5 failure found before gates ran. Nothing after it can turn it into a
+// pass: no checker or attestation waives scope.
+type ScopeError struct{ Result Result }
+
+func (e *ScopeError) Error() string { return *e.Result.Clauses[0].Reason }
 
 func BuildInput(root string, opts BuildOptions) (Input, error) {
 	base := opts.Base
@@ -88,6 +96,15 @@ func BuildInput(root string, opts BuildOptions) (Input, error) {
 		}
 	}
 
+	if opts.ScopeFirst {
+		scope := safeRun(clauseScope, Input{Spec: string(specBytes), ChangedFiles: changed, SetAside: aside})
+		if !scope.pass {
+			reason := scope.reason + " (checked first: gates and checker were not run, and the other clauses were not evaluated)"
+			return Input{}, &ScopeError{Result{
+				Clauses: []ClauseResult{{Clause: 5, Name: "scope-respected", Reason: &reason}}, Failed: []int{5},
+			}}
+		}
+	}
 	gates := verify.Run(root, opts.Slug, opts.SpecID, opts.AttemptID, opts.SpecPath)
 	after, err := snapshot.Capture(root, base)
 	if err != nil {
